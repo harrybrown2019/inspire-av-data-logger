@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+# backups made while editing
+*.bak*
+*~
+# data never goes in the repo (it lives in ~/data_acquisition/data/<run>/)
+*.mcap
+*.db3
+rosbag2_*/
+ros_logs/
+*.csv
+*.zip
+*.log

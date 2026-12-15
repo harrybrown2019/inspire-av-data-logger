@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=INSPIRE AV Data Logger
+Comment=Road test, BEV, rosbag recording, comma/LeafSpy collection and 20 Hz processing
+Exec=/home/INSPIRE/data_acquisition/code/gui/run_gui.sh
+Path=/home/INSPIRE/data_acquisition
+Icon=/home/INSPIRE/data_acquisition/code/gui/assets/icon_256.png
+Terminal=false
+Categories=Utility;
+StartupNotify=true
+StartupWMClass=inspire-av-data-logger

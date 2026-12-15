@@ -1,0 +1,223 @@
+# INSPIRE AV Data Logger: how to use the GUI
+
+The GUI runs a whole test drive from one window: it starts the car and sensor
+software, records the data, collects the LeafSpy and comma logs, turns them
+into one 20 Hz table, and lets you look at the result.
+
+- The code is in `~/data_acquisition/code/gui/`. The rest of the pipeline is
+  described in `~/data_acquisition/code/README.md`.
+- Each drive's data goes in its own folder, `~/data_acquisition/data/<run>/`.
+
+## Starting it
+
+- Double-click **INSPIRE AV Data Logger** on the desktop. The same entry is in
+  the app menu.
+- Or, from a terminal: `~/data_acquisition/code/gui/run_gui.sh`
+
+The window opens maximized in a dark theme; the switch in the header changes it
+to a light theme.
+
+When started from the icon, the GUI writes its messages to
+`~/data_acquisition/gui.log`, and any startup error appears in a dialog.
+
+## Tabs
+
+The header has two tabs: **Collect data** and **View data** (the data viewer,
+below). Collect data has two sub-tabs:
+
+| Sub-tab | What it shows |
+|---|---|
+| **Data control** | The cards described in the steps below. |
+| **Road test** | The whole road test, without a command line. **▶ Start road test** runs `road_test.sh start`: the `dbw` tmux session (Xsens, Ouster, the BEV, car_serial, speed_pid, ESP32 status, route_speed and the *gui bridge*, `dbw_gui_bridge.py`) in the background. The BEV starts with it. **ROS bag** (first row, so you start the bag before engaging): **● Record** / **■ Stop** into `<run>/ros/` of the run picked on the Data control page, with the elapsed time, bag size and how many of the 24 topics are subscribed. **▶ ENGAGE** (asks first) and **⏻ DISENGAGE** (also F12 anywhere in the GUI), with the ESP32 state badge, speed and driver brake. **Control mode**: **PID speed control** (typed target with **Set target**, or a route CSV with **▶ Start route** / **■ Stop route**) or **Manual pedal positions** (one constant accelerator *or* brake %, **Apply**, **Release**). **Settings**: accel / brake cap, accel rise, step, hold, kp, ki, then **Apply settings**. **Background processes** shows a status and the last line of each pane (ESP32 status abbreviated; the BEV cameras row has **View BEV**, which shows the BEV inside the GUI); **Messages** logs every command and reply, ESP32 state changes and pane warnings. **■ Stop road test** closes the whole session after you confirm (car stopped, in Park, disengaged). **Terminal view (debug)** opens the tmux session in a terminal. See `~/Downloads/PS5_Serial/ROAD_TEST_INSTRUCTIONS.md`. |
+
+The BEV window never floats: as soon as `run_bev.sh` opens it, the GUI moves it
+into its BEV view (centred, at its own size). **View BEV** (Road test tab, in the
+BEV cameras row of *Background processes*) shows that view; **Road test** goes back. When the GUI closes normally it puts the BEV window
+back on the desktop (the next GUI start takes it in again). If the GUI is killed
+hard, the BEV keeps running (cameras and recording are fine) but its window is
+lost: stop and start the BEV to get it back. This needs python-xlib in the GUI's
+environment (`.venv/bin/pip install python-xlib`).
+
+## A typical drive, step by step
+
+### 1. Run folder
+
+Pick an existing run, or create a new one. A name that starts with the date
+keeps runs in order, for example `2026-12-20_campus_loop`.
+
+The card lists what the run already holds: bags, logs, comma segments, and the
+row counts of the 20 Hz and merged files. The **View data** tab at the top of
+the window shows the data viewer described below.
+
+### 2. Drive
+
+The card has one button, **road_test**, which opens the **Road test** sub-tab. Everything for the drive is there: starting and
+stopping the road test (the BEV starts with it), ROS bag recording, engage /
+disengage, the control modes and the background process monitor.
+
+Recording and BEV run in their own processes, so closing the GUI does not stop
+them; on close, the GUI asks whether to stop a recording it started. A
+recording started outside the GUI is detected and can be stopped from the
+Road test sub-tab.
+
+### 3. Data download
+
+- **LeafSpy:** LeafSpy Pro on an iPhone records the car's battery, motor and
+  inverter data over the OBD-II port.
+  - **Before the first drive (one-time setup):**
+    1. Buy **LeafSpy Pro** in the iOS App Store on the iPhone.
+    2. Turn the car on and plug the black OBD-II adapter into the car's OBD-II
+       port.
+    3. Open LeafSpy Pro and set it up:
+
+       | Settings section | Set this |
+       |---|---|
+       | **Model year** | BMS/MTR/INV |
+       | **Logging** | Turn on **Enable data logging**, set the interval to **< 1 sec**, and turn on **Append YYMMDD to line name**, **Enable GPS**, **Always keep GPS active** and **Log cell voltages** |
+       | **Dropbox** | Turn on **Enable**, set **Sync interval** to **1 min**, and turn on **Log files**, **Charge & elevation files** and **Trace & error files** |
+
+  - **On every drive:** with the car on and the adapter plugged in, open
+    LeafSpy Pro before you start driving and keep it open until the drive
+    ends. The log syncs to Dropbox every minute.
+  - **After the drive:** download the log from Dropbox into `~/Downloads` on
+    this computer, then bring it into the run:
+    - **⬇ Latest from Downloads** finds the newest LeafSpy log in
+      `~/Downloads`. It shows the file's name, time and size, and warns if the
+      file is more than 12 hours old. Once you confirm, it copies the file into
+      `<run>/leafspy/`.
+    - **Choose CSV…** lets you pick any file instead.
+- **comma:** type the route ID (for example
+  `2d316dc7e5754b05/0000006f--32629058f9`) and click **Download from comma
+  connect**. The segment files are saved in `<run>/comma/realdata/`.
+  - Camera videos are on comma connect only after **Upload all files** has been
+    used there; the logs upload by themselves over Wi-Fi.
+  - A route that isn't public needs a one-time login. Run this in a terminal:
+    `cd ~/openpilot && source .venv/bin/activate && python -m openpilot.tools.lib.auth google`
+
+### 4. Process
+
+Tick the steps to run, then start them: **ROS 20 Hz**, **LeafSpy 20 Hz**,
+**comma 20 Hz** and **merge**.
+
+- The steps run in order and stop at the first one that fails.
+- The merge normally uses real time. For test files recorded at different
+  times, choose **shift to ROS start**.
+- The result is `<run>/merged_data_20hz.csv`.
+- Each job's output appears in the log pane and is also saved in
+  `<run>/logs/<job>_<time>.log`. If something fails, look there first.
+
+## Data viewer
+
+The window has two tabs at the top: **Collect data** (the cards above) and
+**View data** (the viewer). The viewer is loaded the first time its tab is
+opened, with the run picked on the Collect data page; if you pick another run
+there later, the viewer switches to it when you go back to its tab. Recording
+and processing keep running while you look at data.
+
+It also runs on its own from a terminal:
+`~/data_acquisition/code/gui/.venv/bin/python ~/data_acquisition/code/gui/data_viewer.py [run]`
+
+The viewer reads its code only when its tab is first opened. After the code has
+been updated, restart the GUI.
+
+### Choosing what to look at
+
+- **Run** and **File:** pick a run, then one of its files: ROS 20 Hz, comma
+  20 Hz, LeafSpy 20 Hz, the raw LeafSpy log, or the merged file. **Open
+  folder** (next to File) opens the folder that holds the selected file in
+  the file manager, e.g. the run folder for `merged_data_20hz.csv`.
+- **choose signals ▾** (the blue button on the third row) opens a list you can
+  search. Click a row to tick or untick it, up to 12 signals. The chosen
+  signals appear as coloured chips beside the button.
+- **Layout:**
+  - **Separate panels** gives one plot per signal, each with min, max and mean.
+  - **One panel** draws all the signals in one plot.
+- **Time axis:** **Clock (US Central)** or **Seconds from start**.
+- **Switching between plots and camera images:** the large bottom area shows
+  either the signal plots or the camera images. To switch, use the
+  **Bottom area shows** buttons at the top of the window, just left of the GPS
+  map: click **Signal plot** for the plots or **Image view** for the six
+  camera frames. The highlighted button is the one in use. Switching keeps
+  the cursor where it is, so you can look at the plots, switch to the images
+  for the same moment, and switch back.
+
+### Plots
+
+| Control | How to use it |
+|---|---|
+| **Grid** rows × cols | Type the numbers, then press Enter or **Set**. Unused cells show a dashed "empty" box. Leave both blank for one column with one row per signal. If the grid has too few cells, rows are added and a note says so. |
+| Moving a plot | Drag a plot by its title (the signal name above it) to any cell. Drop it on an empty cell to move it there, or on another plot to swap the two. A yellow dashed outline shows where it will land. Plots stay where you put them, and each signal keeps its colour. |
+| **From / To** | Type a time window in seconds from the start of the file, then press Enter or **Apply**. Every plot zooms to it. Leave From blank for the file start, or To blank for the file end. **Reset view** clears the window. |
+| **Pan / Zoom box** | Drag to pan, or drag a box to zoom. The mouse wheel zooms the time axis. From and To follow what you see. |
+| **Save PNG** | Saves the plots as a picture. |
+
+- Every plot shares one time axis. The lowest plot in each column shows the
+  time labels.
+- Each y axis shows the signal's unit.
+- Where the logger stopped for more than 1 s, the line breaks instead of
+  joining across the gap.
+
+### Cursor and GPS map
+
+A yellow line in every plot and a yellow dot on the GPS map (top right) mark
+one moment in the drive.
+
+- **Moving the cursor:**
+  - Click or drag inside a plot (with Pan and Zoom box off).
+  - Drag the yellow dot along the driving path on the map.
+  - Press ← or → to step one row (0.05 s).
+- **What the cursor shows:**
+  - Where the line crosses each signal, a label gives the value and unit.
+  - A yellow tag at the bottom of the line gives the time.
+  - The latitude and longitude at that point appear under the map, to 6
+    decimals.
+- **The map** draws the whole route in grey. The start is green, the end is
+  red, and the part inside the From/To window is blue. The caption names the
+  GPS source and the track length.
+
+### Image view
+
+To open it, click **Image view** under **Bottom area shows** (top of the window,
+left of the GPS map). Click **Signal plot** to go back to the plots.
+
+Six camera frames at the cursor:
+
+- Top row: BEV left, middle and right.
+- Bottom row: comma road, wide and driver.
+
+Each caption shows the file name. BEV captions also show how far the photo's
+time is from the cursor. "no frame within 0.5 s" means no camera image was
+taken near that moment.
+
+- **◀◀ 1 s, ◀ frame, frame ▶, 1 s ▶▶** step through the drive.
+- **▶ Play** (or the space bar) plays all six cameras as video from the
+  cursor. The map dot follows along.
+- **Speed** can be 0.25×, 0.5×, 1×, 2× or 4×, and can change while playing.
+  1× is real time; if the computer can't keep up, frames are skipped rather
+  than slowed.
+
+## If something goes wrong
+
+- **The icon does nothing:** check `~/data_acquisition/gui.log`.
+- **A processing step failed:** open its log in `<run>/logs/`.
+- **A desktop icon is missing or untrusted:** copy
+  `gui/data_acquisition.desktop` to `~/Desktop/`, then right-click it and
+  choose **Allow Launching**.
+- **The GUI's Python environment is broken:** recreate it with these two
+  commands:
+  ```bash
+  python3 -m venv ~/data_acquisition/code/gui/.venv
+  ~/data_acquisition/code/gui/.venv/bin/pip install customtkinter pillow matplotlib pandas
+  ```
+
+## Files in this folder
+
+| File | Purpose |
+|---|---|
+| `acquisition_gui.py` | The main window. |
+| `data_viewer.py` | The data viewer. |
+| `x11embed.py` | Moves the BEV window into the GUI's BEV view (View BEV) and back to the desktop on close. |
+| `run_gui.sh` | Starts the GUI with its Python environment. |
+| `data_acquisition.desktop` | The desktop and app-menu shortcut. |
+| `assets/` | The INSPIRE logo and app icons. |
+| `.venv/` | The GUI's own Python environment, separate from the system and ROS. |
