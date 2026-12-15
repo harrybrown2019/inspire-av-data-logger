@@ -5,6 +5,37 @@
 drive columns, swaps the time column for a Unix timestamp, and resamples
 everything to an even 20 Hz grid.
 
+## Recording the LeafSpy log
+
+(Copied from `gui/GUI_README.md`, step 3, Data download.)
+
+LeafSpy Pro on an iPhone records the car's battery, motor and inverter data
+over the OBD-II port.
+
+- **Before the first drive (one-time setup):**
+  1. Buy **LeafSpy Pro** in the iOS App Store on the iPhone.
+  2. Turn the car on and plug the black OBD-II adapter into the car's OBD-II
+     port.
+  3. Open LeafSpy Pro and set it up:
+
+     | Settings section | Set this |
+     |---|---|
+     | **Model year** | BMS/MTR/INV |
+     | **Logging** | Turn on **Enable data logging**, set the interval to **< 1 sec**, and turn on **Append YYMMDD to line name**, **Enable GPS**, **Always keep GPS active** and **Log cell voltages** |
+     | **Dropbox** | Turn on **Enable**, set **Sync interval** to **1 min**, and turn on **Log files**, **Charge & elevation files** and **Trace & error files** |
+
+- **On every drive:** with the car on and the adapter plugged in, open
+  LeafSpy Pro before you start driving and keep it open until the drive
+  ends. The log syncs to Dropbox every minute.
+- **After the drive:** download the log from Dropbox into `~/Downloads` on
+  this computer, then bring it into the run with the GUI (Collect data >
+  Data control > **3. Data download**):
+  - **⬇ Latest from Downloads** finds the newest LeafSpy log in
+    `~/Downloads`. It shows the file's name, time and size, and warns if the
+    file is more than 12 hours old. Once you confirm, it copies the file into
+    `<run>/leafspy/`.
+  - **Choose CSV…** lets you pick any file instead.
+
 ## Requirements
 
 - Python 3
