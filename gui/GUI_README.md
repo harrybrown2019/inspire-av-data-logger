@@ -100,8 +100,8 @@ Tick the steps to run, then start them: **ROS 20 Hz**, **LeafSpy 20 Hz**,
 **comma 20 Hz** and **merge**.
 
 - The steps run in order and stop at the first one that fails.
-- The merge normally uses real time. For test files recorded at different
-  times, choose **shift to ROS start**.
+- The merge lines the sources up in real time and keeps the time in which
+  they overlap.
 - The result is `<run>/merged_data_20hz.csv`.
 - Each job's output appears in the log pane and is also saved in
   `<run>/logs/<job>_<time>.log`. If something fails, look there first.
