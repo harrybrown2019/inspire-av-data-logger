@@ -26,6 +26,9 @@ person or car is inside the purple predicted-path box. While True (and for --bev
 last True), a route target above --bev-cap-mph is capped to it. If the BEV was seen and then goes
 silent for --bev-timeout s, the cap is also applied (fail-safe) until it comes back. If the BEV
 never started, there is no cap (a warning is logged). --no-bev disables all of this.
+
+/route_speed/raw_target_mph (Float32, every step, also with --dry-run): the route target BEFORE the
+BEV cap, for the data logger's Speed view. Nothing controls the car from it.
 """
 import argparse
 import csv
@@ -77,6 +80,7 @@ class RouteSpeed(Node):
         self.a = a
         self.route = Route(a.csv)
         self.pub = self.create_publisher(Float32, "/speed_pid/target_mph", 10)
+        self.pub_raw = self.create_publisher(Float32, "/route_speed/raw_target_mph", 10)   # display only
         self.create_subscription(Vector3Stamped, "/filter/positionlla", self.on_pos, 10)
         self.create_subscription(Bool, "/dbw/engaged", lambda m: setattr(self, "engaged", m.data), 10)
         self.bev_seen = None                  # monotonic time of the last /bev/path_obstacle message
@@ -143,6 +147,7 @@ class RouteSpeed(Node):
             j = min(i + int(round(self.a.lookahead_s * r.rate)), len(r.mph) - 1)
             target, why = r.mph[j] * self.a.scale, ""
         target = min(max(target, 0.0), self.a.max_mph)
+        self.pub_raw.publish(Float32(data=float(round(target / self.a.quantum) * self.a.quantum)))
         cap_why = self.bev_cap_reason(now)
         if cap_why and target > self.a.bev_cap_mph:
             target = self.a.bev_cap_mph
@@ -174,6 +179,7 @@ class RouteSpeed(Node):
         if not self.a.dry_run and rclpy.ok():
             for _ in range(3):
                 self.pub.publish(Float32(data=0.0))
+                self.pub_raw.publish(Float32(data=0.0))
                 time.sleep(0.05)
         self.get_logger().info("route_speed stopped -- target 0 published")
 

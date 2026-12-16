@@ -47,6 +47,7 @@ HOME = os.path.expanduser("~")
 CODE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_ROOT = os.path.expanduser(os.environ.get("DRIVE_DATA", "~/data_acquisition/data"))
 DBW_DIR = os.path.expanduser(os.environ.get("DBW_DIR", "~/Downloads/PS5_Serial"))
+ROUTE_EXPORT = os.path.join(DBW_DIR, "export_route_csv.py")   # Create profile: bag -> route CSV
 BEV_SH = os.path.expanduser(os.environ.get("BEV_SH", "~/data_acquisition/code/CamBEV/run_bev.sh"))
 SESSION = os.environ.get("DBW_SESSION", "dbw")
 PID_STATE = os.environ.get("SPEED_PID_STATE", "/tmp/speed_pid_state.json")   # written by speed_pid.py, 2 Hz
@@ -306,6 +307,15 @@ class _FileDialog:
             p = subprocess.run(cmd, capture_output=True, text=True)
             return p.stdout.strip() if p.returncode == 0 else ""
         return _tk_filedialog.askopenfilename(title=title, initialdir=initialdir, filetypes=filetypes or [])
+
+    def askdirectory(self, title="Folder", initialdir=None, **k):
+        if shutil.which("zenity"):
+            cmd = ["zenity", "--file-selection", "--directory", f"--title={title}"]
+            if initialdir:
+                cmd.append(f"--filename={initialdir.rstrip('/')}/")
+            p = subprocess.run(cmd, capture_output=True, text=True)
+            return p.stdout.strip() if p.returncode == 0 else ""
+        return _tk_filedialog.askdirectory(title=title, initialdir=initialdir)
 
 
 messagebox, simpledialog, filedialog = _MessageBox(), _SimpleDialog(), _FileDialog()
@@ -897,6 +907,9 @@ class App:
         ctk.CTkEntry(r1, textvariable=self.route_look, width=50, **ent_kw).pack(side="left")
         self.button(r1, "▶  Start route", self.start_route, "primary", width=130, height=34).pack(side="left", padx=(10, 4))
         self.button(r1, "■  Stop route", self.stop_route, width=120, height=34).pack(side="left")
+        self.profile_btn = self.button(r1, "Create profile  ▾", self.profile_menu, width=150, height=34)
+        self.profile_btn.pack(side="left", padx=(4, 0))
+        self.profile_job = None   # (Popen, bag, route csv) while a route is being made
         self.route_state = self.lbl(self.pid_frame, "", muted=True, size=12)
         self.route_state.pack(anchor="w", pady=(4, 0))
 
@@ -983,7 +996,7 @@ class App:
         # Messages or the BEV view (the BEV's window, moved in as soon as it opens), one at a time
         rhead = ctk.CTkFrame(right, fg_color="transparent")
         rhead.pack(fill="x", padx=14, pady=(10, 6))
-        self.right_names = {"msgs": "Messages", "bev": "BEV view"}
+        self.right_names = {"msgs": "Messages", "bev": "BEV view", "speed": "Speed view"}
         self.right_seg = ctk.CTkSegmentedButton(
             rhead, values=list(self.right_names.values()), font=self.title_font, height=30, corner_radius=10,
             fg_color=C["soft"], unselected_color=C["soft"], unselected_hover_color=C["soft_hi"],
@@ -1001,7 +1014,7 @@ class App:
         self.bev_msg.place(relx=0.5, rely=0.5, anchor="center")
         host.bind("<Configure>", lambda e: self.fit_bev())
         self.bev_host = host
-        self.right_pages = {"msgs": self.road_log, "bev": host}
+        self.right_pages = {"msgs": self.road_log, "bev": host, "speed": self._build_speed_view(right)}
         self.right_shown = None
         self.show_right("msgs")
         for tag, col in (("time", "#475569"), ("err", "#f87171"), ("good", "#4ade80"), ("warn", "#fbbf24"),
@@ -1019,13 +1032,153 @@ class App:
         self.right_pages[key].pack(fill="both", expand=True, padx=10, pady=(0, 10))
         self.right_shown = key
         self.bev_state.configure(text="")
-        # Background processes 3 : 2 Messages, or 1 : 2 BEV view (the BEV dashboard is wide and short)
-        self.mon_grid.columnconfigure(0, weight=1 if key == "bev" else 3)
+        # Background processes 3 : 2 Messages, or 1 : 2 BEV view / Speed view (wide pictures)
+        self.mon_grid.columnconfigure(0, weight=1 if key in ("bev", "speed") else 3)
         self.mon_grid.columnconfigure(1, weight=2)
         if key == "bev":
             self.root.update_idletasks()
             self.bev_tick()
             self.fit_bev()
+        elif key == "speed":
+            self.root.update_idletasks()
+            self.speed_draw()
+
+    # ---- Speed view: target (original), target after the BEV safety cap, actual speed, live
+    SPEED_HIST = ("10 s", "30 s", "60 s", "120 s", "300 s")
+
+    def _build_speed_view(self, parent):
+        from collections import deque
+        page = ctk.CTkFrame(parent, fg_color="transparent")
+        top = ctk.CTkFrame(page, fg_color="transparent")
+        top.pack(fill="x", pady=(0, 4))
+        self.lbl(top, "History", muted=True, size=12).pack(side="left", padx=(2, 6))
+        self.sp_seg = ctk.CTkSegmentedButton(
+            top, values=list(self.SPEED_HIST), font=self.font(12, True), height=28, corner_radius=8,
+            fg_color=C["soft"], unselected_color=C["soft"], unselected_hover_color=C["soft_hi"],
+            selected_color=("#bfdbfe", "#2563eb"), selected_hover_color=("#93c5fd", "#1d4ed8"),
+            text_color=C["text"], command=lambda v: (setattr(self, "sp_hist_s", int(v.split()[0])), self.speed_draw()))
+        self.sp_seg.set("60 s")
+        self.sp_seg.pack(side="left")
+        self.sp_hist_s = 60
+        self.sp_vals = {}
+        self.lbl(top, "mph", muted=True, size=12).pack(side="right", padx=(4, 2))
+        for key, name, col in (("act", "actual", "#22c55e"), ("fin", "after BEV", "#f59e0b"),
+                               ("raw", "original", "#94a3b8")):   # packed right to left
+            v = ctk.CTkLabel(top, text="–", width=44, anchor="e", text_color=col, font=self.font(14, True))
+            v.pack(side="right")
+            self.lbl(top, name, muted=True, size=12).pack(side="right", padx=(14, 4))
+            self.sp_vals[key] = v
+        self.sp_host = tk.Frame(page, bg="#0b1120", highlightthickness=0, bd=0)
+        self.sp_host.pack(fill="both", expand=True)
+        self.sp_canvas = None                    # matplotlib, made the first time the tab is shown
+        self.sp_speed = deque(maxlen=3300)       # (time, mph) actual speed, 10 Hz, 300 s + margin
+        self.sp_tgt = deque(maxlen=1300)         # (time, original target, target after BEV cap), 4 Hz
+        self.root.after(1500, self.speed_sample)
+        return page
+
+    def speed_sample(self):
+        """Every 250 ms, from the gui bridge's state (and speed_pid's for a typed target)."""
+        try:
+            b = self.read_bridge_state()
+            if b:
+                ag = b.get("ages") or {}
+                ages = {k: (v if v is not None else 99.0) for k, v in ag.items()}   # None = never seen
+                last = self.sp_speed[-1][0] if self.sp_speed else 0.0
+                hist = b.get("speed_hist")
+                if hist is None and b.get("speed_mph") is not None and ages.get("xsens", 99) < 1.0:
+                    hist = [(b["t"], b["speed_mph"])]           # a bridge from before the Speed view
+                for t, v in hist or []:
+                    if t > last and v is not None:
+                        self.sp_speed.append((t, v))
+                        last = t
+                final = None
+                if ages.get("route", 99) < 2.5 and b.get("route_target") is not None:
+                    final = b["route_target"]                    # route_speed's target (BEV cap applied)
+                else:
+                    st = self.read_pid_state()
+                    final = st.get("target_mph") if st else None # typed target: no BEV cap
+                raw = (b["route_raw_target"] if ages.get("route_raw", 99) < 1.0
+                       and b.get("route_raw_target") is not None else final)
+                if final is not None and (not self.sp_tgt or b["t"] > self.sp_tgt[-1][0]):
+                    self.sp_tgt.append((b["t"], raw, final))
+            if self.right_shown == "speed" and self.subtab == "road":
+                self.speed_draw()
+        except Exception as e:                                   # never stop the sampler
+            print("speed view:", e)
+        finally:
+            self.root.after(250, self.speed_sample)
+
+    def _speed_canvas(self):
+        import matplotlib
+        matplotlib.use("TkAgg")
+        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+        from matplotlib.figure import Figure
+        bg, fg, grid = "#0b1120", "#94a3b8", "#1e293b"
+        fig = Figure(figsize=(6, 3), dpi=100, facecolor=bg)
+        ax = fig.add_subplot(111, facecolor=bg)
+        for sp in ax.spines.values():
+            sp.set_color("#334155")
+        ax.tick_params(colors=fg, labelsize=9)
+        ax.grid(True, color=grid, lw=0.8)
+        ax.set_xlabel("seconds (0 = now)", color=fg, fontsize=9)
+        ax.set_ylabel("mph", color=fg, fontsize=9)
+        self.sp_l_fin, = ax.plot([], [], color="#f59e0b", lw=2.4, drawstyle="steps-post",
+                                 label="target after BEV safety", zorder=3)
+        self.sp_l_raw, = ax.plot([], [], color="#cbd5e1", lw=1.4, ls=(0, (4, 3)), drawstyle="steps-post",
+                                 label="target (original)", zorder=4)
+        self.sp_l_act, = ax.plot([], [], color="#22c55e", lw=2.0, label="actual speed (Xsens)", zorder=5)
+        ax.legend(loc="upper left", facecolor="#111827", edgecolor="#334155", labelcolor="#e2e8f0", fontsize=9,
+                  ncols=3)
+        self.sp_note = ax.text(0.5, 0.5, "", transform=ax.transAxes, ha="center", va="center", color=fg,
+                               fontsize=11)
+        self.sp_ax, self.sp_fig = ax, fig
+        canvas = FigureCanvasTkAgg(fig, master=self.sp_host)
+        w = canvas.get_tk_widget()
+        w.configure(bg=bg, highlightthickness=0)
+        w.pack(fill="both", expand=True)
+        w.bind("<Configure>", lambda e: (fig.tight_layout(pad=0.6), canvas.draw_idle()), add="+")
+        self.sp_canvas = canvas
+
+    def speed_draw(self):
+        if self.sp_canvas is None:
+            if self.sp_host.winfo_width() < 50:
+                return
+            self._speed_canvas()
+        import numpy as np
+        now, H = time.time(), self.sp_hist_s
+
+        def series(rows, ncol, gap):
+            """rows (t, v1, ...) newer than the window -> x (s before now), columns; NaN across gaps."""
+            rows = [r for r in rows if r[0] >= now - H - 2]
+            if not rows:
+                return np.array([]), [np.array([])] * ncol
+            a = np.array(rows, dtype=float)
+            br = np.where(np.diff(a[:, 0]) > gap)[0]
+            if len(br):
+                a = np.insert(a, br + 1, np.nan, axis=0)
+                a[br + 1 + np.arange(len(br)), 0] = a[br + np.arange(len(br)), 0] + 1e-3
+            return a[:, 0] - now, [a[:, i] for i in range(1, ncol + 1)]
+
+        xs, (act,) = series(list(self.sp_speed), 1, 1.0)
+        tg = list(self.sp_tgt)
+        if tg and now - tg[-1][0] < 1.5:
+            tg.append((now, tg[-1][1], tg[-1][2]))               # hold the last target up to now
+        xt, (raw, fin) = series(tg, 2, 1.5)
+        self.sp_l_act.set_data(xs, act)
+        self.sp_l_raw.set_data(xt, raw)
+        self.sp_l_fin.set_data(xt, fin)
+        vals = np.concatenate([v[np.isfinite(v)] for v in (act, raw, fin)]) if len(xs) or len(xt) else np.array([])
+        top = max(5.0, float(vals.max()) * 1.15 + 0.5) if vals.size else 10.0
+        self.sp_ax.set_xlim(-H, 0)
+        self.sp_ax.set_ylim(0, top)
+        fresh = bool(self.sp_speed) and now - self.sp_speed[-1][0] < 2.0
+        self.sp_note.set_text("" if fresh or len(xt) else
+                              "no speed data: the road test (gui bridge) is not running")
+        last_t = tg[-1] if tg and now - tg[-1][0] < 1.5 else None
+        self.sp_vals["act"].configure(text=f"{self.sp_speed[-1][1]:.1f}" if fresh else "–")
+        self.sp_vals["raw"].configure(text=f"{last_t[1]:.1f}" if last_t else "–")
+        self.sp_vals["fin"].configure(text=f"{last_t[2]:.1f}" if last_t else "–")
+        self.sp_canvas.draw_idle()
 
     def msg(self, text, tag=None):
         """Line in the Road test tab's message log."""
@@ -1299,6 +1452,113 @@ class App:
         if path:
             self.route_csv_var.set(path)
 
+    # ---- Create profile: a route CSV (t_s, lat, lon, speed_mph) from a recorded bag (export_route_csv.py)
+    @staticmethod
+    def route_for_bag(bag):
+        """route_<bag time>.csv next to the bag, like route_2026_11_03-13_40_36.csv."""
+        name = os.path.basename(os.path.normpath(bag))
+        return os.path.join(os.path.dirname(os.path.normpath(bag)),
+                            "route_" + (name[len("rosbag2_"):] if name.startswith("rosbag2_") else name) + ".csv")
+
+    @staticmethod
+    def recent_bags(n=15):
+        """Newest bags in the run folders and in the road test folder, newest first; a bag still being
+        written (changed in the last 15 s) is left out. -> [(bag, when, where, bytes)]"""
+        bags = glob.glob(os.path.join(DATA_ROOT, "*", "ros", "rosbag2_*")) + glob.glob(os.path.join(DBW_DIR, "rosbag2_*"))
+        out, now = [], time.time()
+        for b in bags:
+            files = [f for f in glob.glob(os.path.join(b, "*")) if os.path.isfile(f)]
+            if not os.path.isdir(b) or not any(f.endswith((".mcap", ".db3")) for f in files):
+                continue
+            newest = max(os.path.getmtime(f) for f in files)
+            if now - newest < 15:
+                continue
+            m = re.search(r"(\d{4})_(\d\d)_(\d\d)-(\d\d)_(\d\d)_(\d\d)", os.path.basename(b))
+            when = (datetime.datetime(*map(int, m.groups())) if m else
+                    datetime.datetime.fromtimestamp(min(os.path.getmtime(f) for f in files)))
+            parent = os.path.dirname(b)
+            where = (os.path.basename(os.path.dirname(parent)) if os.path.basename(parent) == "ros"
+                     else os.path.basename(parent))
+            out.append((b, when, where, sum(os.path.getsize(f) for f in files)))
+        out.sort(key=lambda x: x[1], reverse=True)
+        return out[:n]
+
+    def profile_menu(self):
+        """Create profile ▾: the recent bags; picking one makes its route and loads it."""
+        if self.profile_job:
+            messagebox.showinfo("Create profile", "A route is still being made from\n"
+                                f"{os.path.basename(self.profile_job[1])}.")
+            return
+        menu = tk.Menu(self.root, tearoff=0, bg="#1e293b", fg="#e2e8f0", activebackground="#2563eb",
+                       activeforeground="white", disabledforeground="#94a3b8", bd=0, relief="flat",
+                       font=("DejaVu Sans Mono", 11))
+        menu.add_command(label="Make a route from a recorded bag (Xsens GPS + speed):", state="disabled")
+        menu.add_separator()
+        bags = self.recent_bags()
+        wn = max((len(os.path.basename(b)) for b, *_ in bags), default=0)
+        ww = max((len(w) for _, _, w, _ in bags), default=0)
+        for bag, when, where, size in bags:
+            made = "  ✓ route made" if os.path.isfile(self.route_for_bag(bag)) else ""
+            sz = f"{size / 1e9:.1f} GB" if size >= 1e9 else f"{size / 1e6:.0f} MB"
+            menu.add_command(label=f"{when:%a %d %b %H:%M}   {os.path.basename(bag):<{wn}}   {where:<{ww}}   "
+                                   f"{sz:>7}{made}",
+                             command=lambda b=bag: self.make_profile(b))
+        if not bags:
+            menu.add_command(label="(no recorded bags found)", state="disabled")
+        menu.add_separator()
+        menu.add_command(label="Other bag folder…", command=self.pick_profile_bag)
+        b = self.profile_btn
+        menu.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height() + 2)
+
+    def pick_profile_bag(self):
+        bag = filedialog.askdirectory(title="Bag folder (rosbag2_…)", initialdir=DATA_ROOT)
+        if bag:
+            self.make_profile(bag)
+
+    def make_profile(self, bag):
+        out = self.route_for_bag(bag)
+        if os.path.isfile(out):
+            self.load_profile(out, "already made")
+            return
+        if not os.path.isfile(ROUTE_EXPORT):
+            messagebox.showerror("Create profile", f"Not found:\n{ROUTE_EXPORT}")
+            return
+        # rosbag2_py comes with ROS 2 (not in the GUI's venv); -P: don't import from the bag's folder
+        cmd = ["bash", "-c", 'source /opt/ros/jazzy/setup.bash >/dev/null 2>&1; exec python3 -P "$0" "$1" "$2"',
+               ROUTE_EXPORT, bag, out]
+        try:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                    start_new_session=True)
+        except OSError as e:
+            messagebox.showerror("Create profile", str(e))
+            return
+        self.profile_job = (proc, bag, out)
+        self.profile_btn.configure(text="Creating…", state="disabled")
+        self.msg(f"create profile: making {os.path.basename(out)} from {os.path.basename(bag)}", "gui")
+        self.root.after(300, self.profile_poll)
+
+    def profile_poll(self):
+        proc, bag, out = self.profile_job
+        if proc.poll() is None:
+            self.root.after(300, self.profile_poll)
+            return
+        self.profile_job = None
+        self.profile_btn.configure(text="Create profile  ▾", state="normal")
+        text = (proc.stdout.read() or "").strip()
+        if proc.returncode == 0 and os.path.isfile(out):
+            m = re.search(r"wrote (\d+) points \(([\d.]+) min\)", text)
+            self.load_profile(out, f"made: {m.group(1)} points, {m.group(2)} min" if m else "made")
+        else:
+            last = "\n".join(text.splitlines()[-4:]) or f"exit code {proc.returncode}"
+            self.msg(f"create profile: FAILED for {os.path.basename(bag)}: {last.splitlines()[-1]}", "err")
+            messagebox.showerror("Create profile", f"Could not make a route from\n{bag}\n\n{last}")
+
+    def load_profile(self, path, how):
+        self.route_csv_var.set(path)
+        self.msg(f"create profile: {os.path.basename(path)} loaded ({how}); ▶ Start route follows it", "good")
+        self.msg(f"   in {os.path.dirname(path)}", "time")
+        self.say(f"route profile loaded: {path}")
+
     def start_route(self):
         csv_path = self.route_csv_var.get().strip()
         if not os.path.isfile(csv_path):
@@ -1512,13 +1772,9 @@ class App:
         what = (f"PID speed control, target {st['target_mph']:g} mph" if st["mode"] == "pid" else
                 f"manual pedals: accelerator {st['manual_accel_pct']:g} %, brake {st['manual_brake_pct']:g} %")
         route = self.route_proc()
-        if not messagebox.askyesno(
-                "Engage DBW?",
-                f"Mode: {what}" + (f"\nRoute: {os.path.basename(route[1])} sets the target" if route else "") +
-                "\n\nFoot OFF the brake, hands still for about 1 s.\n"
-                "Brake pedal, F12 or DISENGAGE drops it at any time.\n\nEngage now?",
-                icon="warning", default="no"):
-            return
+        # no confirmation dialog (asked for 2026-12-16): engage at once and log what it engages with
+        self.msg(f"ENGAGE: {what}" + (f", route {os.path.basename(route[1])} sets the target" if route else "") +
+                 " (brake pedal, F12 or DISENGAGE drops it)", "warn")
         self.console_cmd("e")
 
     def close_road_test(self):

@@ -110,7 +110,7 @@ same, for a terminal: `python3 dbw_console.py`).
 
 1. **Target first:** PID speed control, type `5` mph, **Set target** (a quick
    check), or pick a route CSV.
-2. **▶ ENGAGE** (it asks first): foot off the brake, hands still for about 1 s.
+2. **▶ ENGAGE** (engages at once, no dialog): foot off the brake first, hands still for about 1 s.
    The badge turns **DBW**.
 3. **Follow the route:** **▶ Start route** (PID speed control). The
    route_speed line in the monitor and the Messages show one of:

@@ -95,11 +95,14 @@ def run_bridge():
             self.brake_pedal = None
             self.speed_mph = None
             self.route_target = None
+            self.route_raw = None                 # route target before the BEV cap (route_speed)
+            self.speed_hist = deque(maxlen=12)    # (time, mph) at 10 Hz: the GUI's Speed view
             self.bev_obstacle = None
             self.events = deque(maxlen=200)          # (seq, unix time, text)
             self.seq = 0
             self.stamps = {k: deque(maxlen=400) for k in
-                           ("xsens", "gps", "ouster", "esp_telem", "esp_status", "speed_pid", "route", "bev")}
+                           ("xsens", "gps", "ouster", "esp_telem", "esp_status", "speed_pid", "route", "route_raw",
+                            "bev")}
             self.create_subscription(String, "/dbw/state", self.on_state, 10)
             self.create_subscription(Bool, "/dbw/engaged", self.on_engaged, 10)
             self.create_subscription(String, "/dbw/status", self.on_status, 10)
@@ -109,13 +112,14 @@ def run_bridge():
             self.create_subscription(Imu, "/ouster/imu", lambda m: self.tick("ouster"), qos_profile_sensor_data)
             self.create_subscription(Float32, "/speed_pid/u", lambda m: self.tick("speed_pid"), 10)
             self.create_subscription(Float32, "/speed_pid/target_mph", self.on_route, 10)
+            self.create_subscription(Float32, "/route_speed/raw_target_mph", self.on_route_raw, 10)
             self.create_subscription(Bool, "/bev/path_obstacle", self.on_bev, 10)
             self.create_timer(0.25, self.write_state)
             self.event("bridge up: GUI commands enabled, heartbeat 20 Hz")
 
         # ---- monitor ----
         def tick(self, key):
-            self.stamps[key].append(time.monotonic())
+            self.stamps.setdefault(key, deque(maxlen=400)).append(time.monotonic())   # never KeyError
 
         def rate(self, key, window=2.0):
             now = time.monotonic()
@@ -151,6 +155,13 @@ def run_bridge():
             self.tick("xsens")
             v = msg.vector
             self.speed_mph = (v.x ** 2 + v.y ** 2) ** 0.5 / 0.44704
+            now = time.time()
+            if not self.speed_hist or now - self.speed_hist[-1][0] >= 0.095:
+                self.speed_hist.append((round(now, 3), round(self.speed_mph, 3)))
+
+        def on_route_raw(self, msg):
+            self.tick("route_raw")
+            self.route_raw = msg.data
 
         def on_route(self, msg):
             self.tick("route")
@@ -168,6 +179,7 @@ def run_bridge():
             st = {"t": time.time(), "pid": os.getpid(), "state": self.state, "engaged": self.engaged,
                   "esp_status": abbreviate_status(self.status_raw), "esp_status_raw": self.status_raw,
                   "brake_pedal": self.brake_pedal, "speed_mph": self.speed_mph, "route_target": self.route_target,
+                  "route_raw_target": self.route_raw, "speed_hist": list(self.speed_hist),
                   "bev_obstacle": self.bev_obstacle,
                   "rates": {k: self.rate(k) for k in self.stamps}, "ages": {k: self.age(k) for k in self.stamps},
                   "speed_pid_reachable": self.set_params.service_is_ready(),
