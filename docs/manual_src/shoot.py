@@ -86,7 +86,9 @@ def ex_bridge():
     return {"t": time.time(), "state": "DBW" if eng else "SAFE", "engaged": eng,
             "speed_mph": 14.8 if eng else 0.0, "brake_pedal": 0.0,
             "rates": {"xsens": 100, "gps": 10, "ouster": 100, "bev": 10, "esp_telem": 20},
-            "ages": {"xsens": 0.01, "gps": 0.05, "ouster": 0.01, "bev": 0.1, "esp_telem": 0.05, "esp_status": 0.4},
+            "ages": {"xsens": 0.01, "gps": 0.05, "ouster": 0.01, "bev": 0.1, "esp_telem": 0.05, "esp_status": 0.4,
+                     "route": 0.2, "route_raw": 0.1},
+            "route_raw_target": 15.0 if EX["route"] else None, "speed_hist": [],
             "esp_status": (f"{'DBW' if eng else 'SAFE'} · host OK · ang -1.8° · acc {0.12 if eng else 0:.2f} "
                            f"brk 0.00 · relays {'on' if eng else 'off'} · CAN 11 ms"),
             "bev_obstacle": False, "route_target": 15.0 if EX["route"] else None,
@@ -219,6 +221,9 @@ def s_road_running():
     for text, tag in (("road test: starting in the background", "gui"),
                       ("road test running -- engage when ready; it never engages by itself", "gui"),
                       ("[bridge] car_serial seen · speed_pid reachable", None),
+                      ("create profile: route_2026_11_03-13_40_36.csv loaded (already made); "
+                       "▶ Start route follows it", "good"),
+                      ("ENGAGE: PID speed control, target 15 mph (brake pedal, F12 or DISENGAGE drops it)", "warn"),
                       ("> e", "gui"), ("  engage sent (ESP32 state SAFE -> DBW)", "good"),
                       ("[bridge] ESP32 state SAFE -> DBW", None),
                       ("> start route route_2026_11_03-13_40_36.csv", "gui"),
@@ -249,9 +254,41 @@ def s_road_running_shot():
     eng = app.state_badge.master
     shot("14_block_dbw_pid", widget=dbw, pad=2, marks={
         "badge": app.state_badge, "engage": one(eng, ctk.CTkButton, "▶  ENGAGE"), "info": app.eng_info,
-        "mode": app.mode_seg, "pid": app.pid_frame, "settings": app.set_row, "state": app.ctrl_state})
+        "mode": app.mode_seg, "pid": app.pid_frame, "profile": app.profile_btn, "settings": app.set_row,
+        "state": app.ctrl_state})
     shot("16_block_monitor", widget=monl, pad=2, marks={"viewbev": one(monl, ctk.CTkButton, "View BEV")})
-    shot("17_block_messages", widget=monr, pad=2)
+    shot("17_block_messages", widget=monr, pad=2, marks={"tabs": app.right_seg})
+
+
+@step(1000)
+def s_profile_menu():
+    app.profile_menu()                 # posts the list of recent bags under the button (nothing is made)
+
+
+@step(800)
+def s_profile_menu_shot():
+    import tkinter as tk
+    menus = [w for w in root.winfo_children() if isinstance(w, tk.Menu) and w.winfo_ismapped()]
+    if not menus:
+        log("no Create profile menu")
+        return
+    m = menus[-1]
+    m.activate("none")                 # no row highlighted by the (virtual) mouse pointer
+    root.update()
+    b = app.profile_btn
+    row = b.master
+    full = ImageGrab.grab(xdisplay=":77")
+    x0 = min(row.winfo_rootx() + row.winfo_width() // 2, m.winfo_rootx()) - 6
+    y0 = b.winfo_rooty() - 8
+    x1 = max(m.winfo_rootx() + m.winfo_width(), b.winfo_rootx() + b.winfo_width()) + 6
+    y1 = m.winfo_rooty() + m.winfo_height() + 6
+    full.crop((x0, y0, x1, y1)).save(os.path.join(OUT, "26_create_profile.png"))
+    BOXES["26_create_profile"] = {"size": [x1 - x0, y1 - y0], "marks": {
+        "btn": [b.winfo_rootx() - x0, b.winfo_rooty() - y0, b.winfo_width(), b.winfo_height()],
+        "list": [m.winfo_rootx() - x0, m.winfo_rooty() - y0, m.winfo_width(), m.winfo_height()]}}
+    log("shot 26_create_profile", (x1 - x0, y1 - y0))
+    m.unpost()
+    m.grab_release()
 
 
 @step(1200)
@@ -312,16 +349,9 @@ def answer_no():
 
 
 @step(800)
-def s_engage_dialog():
-    EX.update(on=True, mode="pid", engaged=False, route=True, rec=True)
-    app.show_subtab("road")
-    root.after(1500, grab_toplevel, "30_engage_confirm", answer_no)
-    app.engage()                       # blocks in the dialog until answer_no() says No
-    EX.update(engaged=True)
-
-
-@step(800)
 def s_close_dialog():
+    EX.update(on=True, mode="pid", engaged=True, route=True, rec=True)
+    app.show_subtab("road")
     root.after(1500, grab_toplevel, "31_stop_confirm", answer_no)
     app.close_road_test()
 
@@ -338,41 +368,71 @@ def s_newrun_dialog():
     app.show_subtab("road")
 
 
-@step(800)
+@step(1000)
 def s_bev():
-    EX.update(mode="pid", route=True)
-    app.show_subtab("bevview")
+    EX.update(on=True, mode="pid", engaged=True, route=True, rec=True)
+    app.show_subtab("road")
+    app.show_right("bev")
+
+
+@step(800)
+def s_bev_place():
+    import tkinter as tk
     host = app.bev_host
     app.bev_msg.place_forget()
-    cams = []
-    for side in ("left", "middle", "right"):
-        d = os.path.join(RUNDIR, "ros", f"camera_{side}")
-        files = sorted(os.listdir(d))
-        cams.append(Image.open(os.path.join(d, files[len(files) // 2])).convert("RGB"))
-    h = 300
-    cams = [c.resize((int(c.width * h / c.height), h)) for c in cams]
-    W = sum(c.width for c in cams) + 20
-    comp = Image.new("RGB", (W, h + 60), (20, 20, 20))
-    x = 10
-    for c in cams:
-        comp.paste(c, (x, 50))
-        x += c.width
-    from PIL import ImageDraw
-    ImageDraw.Draw(comp).text((14, 16), "Three-camera detection + depth + fused BEV  (stand-in: recorded camera frames)",
-                              fill=(230, 230, 230))
-    max_w = host.winfo_width() - 40
-    if comp.width > max_w:
-        comp = comp.resize((max_w, int(comp.height * max_w / comp.width)))
-    app._demo_img = ImageTk.PhotoImage(comp)
-    import tkinter as tk
-    lab = tk.Label(host, image=app._demo_img, bd=0, bg="#0b1120")
-    lab.place(relx=0.5, rely=0.5, anchor="center")
-    app.set_pill(app.bev_pill, "ok", "BEV running  (pid 31337)")
+    img = Image.open(os.path.join(OUT, "bev_standin.png")).convert("RGB")   # made by make_bev_standin.py
+    W, H = host.winfo_width(), host.winfo_height()
+    a = img.width / img.height
+    w, h = (W, int(W / a)) if W / H < a else (int(H * a), H)
+    app._demo_img = ImageTk.PhotoImage(img.resize((w, h)))
+    tk.Label(host, image=app._demo_img, bd=0, bg="#0b1120").place(relx=0.5, rely=0.5, anchor="center")
+    app.bev_state.configure(text="● running (pid 31337)", text_color="#22c55e")
 
 
 @step(800)
 def s_bev_shot():
-    shot("18_bev_view", marks={"pill": app.bev_pill, "subtabs": app.subtabs})
+    shot("18_bev_view", widget=app.mon_grid, pad=2, marks={
+        "tabs": app.right_seg, "state": app.bev_state,
+        "viewbev": one(app.mon["bev"][0].master, ctk.CTkButton, "View BEV")})
+
+
+def fill_speed():
+    """An example minute: a route (its recorded speeds), the BEV cap from 38 to 30 s ago, the car following."""
+    import csv
+    rows = list(csv.DictReader(open(ROUTE)))
+    now = time.time()
+    app.sp_speed.clear()
+    app.sp_tgt.clear()
+    v = None
+    for k in range(601):                                  # 60 s at 10 Hz
+        t = now - 60 + k * 0.1
+        r = rows[min(len(rows) - 1, 350 + k)]             # route time 35-95 s
+        raw = round(float(r["speed_mph"]) / 0.5) * 0.5
+        ago = 60 - k * 0.1
+        fin = min(raw, 10.0) if 30 <= ago <= 38 else raw
+        v = fin - 0.6 if v is None else v + (fin - v) * 0.1 / 2.2   # lags the target by about 2 s
+        app.sp_speed.append((t, round(v + 0.12 * ((k * 7) % 5 - 2) / 2, 2)))
+        if k % 2 == 0:
+            app.sp_tgt.append((t, raw, fin))
+
+
+@step(1000)
+def s_speed():
+    app.speed_sample = lambda: None                       # keep the example data (no live sampling)
+    app.sp_seg.set("60 s")
+    app.sp_hist_s = 60
+    fill_speed()
+    app.show_right("speed")
+
+
+@step(1200)
+def s_speed_shot():
+    fill_speed()
+    app.speed_draw()
+    root.update()
+    shot("19_speed_view", widget=app.mon_grid, pad=2, marks={
+        "tabs": app.right_seg, "hist": app.sp_seg, "plot": app.sp_host})
+    app.show_right("msgs")
 
 
 @step(4000)

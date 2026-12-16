@@ -324,13 +324,13 @@ story += [_framed(RLImage(path, width=AVAIL_W, height=AVAIL_W * hpx / wpx), AVAI
           P("This manual walks through every part of the AV logger window with screenshots: the <b>Collect data</b> "
             "tab (<b>Data control</b> and <b>Road test</b>) and the <b>View data</b> tab. Section 5 is a "
             "step-by-step checklist for a complete road test."),
-          P("Covers the version of 15 December 2026.", "small"),
+          P("Covers the version of 16 December 2026.", "small"),
           NextPageTemplate("body"), PageBreak()]
 
 toc = TableOfContents()
 toc.levelStyles = [
-    ParagraphStyle("t0", fontName="Body-Bold", fontSize=11, leading=15.5, leftIndent=0, textColor=INK),
-    ParagraphStyle("t1", fontName="Body", fontSize=9.4, leading=12.4, leftIndent=16, textColor=MUTED),
+    ParagraphStyle("t0", fontName="Body-Bold", fontSize=11, leading=14.6, leftIndent=0, textColor=INK),
+    ParagraphStyle("t1", fontName="Body", fontSize=9.4, leading=11.6, leftIndent=16, textColor=MUTED),
 ]
 story += [Paragraph("Contents", ParagraphStyle("ctitle", parent=S["h1"])), toc, PageBreak()]
 
@@ -491,7 +491,9 @@ story += [P("<b>Collect data › Road test</b> runs the whole road test without 
                       "before engaging."),
               ("dbw", "<b>DBW control</b>: engage, disengage, control mode, target speed or pedals, settings (4.3)."),
               ("mon", "<b>Background processes</b>: the status of every program of the road test (4.4)."),
-              ("msgs", "<b>Messages</b>: every command and reply, state changes and warnings (4.5)."),
+              ("msgs", "One block with three tabs: <b>Messages</b> (every command and reply, state changes and "
+                       "warnings, 4.5), <b>BEV view</b> (the BEV cameras, 4.6) and <b>Speed view</b> (target and "
+                       "actual speed, live, 4.7)."),
           ])]
 
 story += h2("4.1 Road test control")
@@ -528,8 +530,8 @@ story += h2("4.3 DBW control")
 story += [figure("14_block_dbw_pid", "DBW control in PID speed control mode (example: engaged, following a route).", [
     ("badge", "ESP32 state: <b>DBW</b> (green) = the car is under DBW control, <b>SAFE</b> = not engaged, "
               "<b>TRIP</b> (red) = a safety trip, <b>—</b> = road test not running."),
-    ("engage", "<b>▶ ENGAGE</b>: asks first (dialog below), then hands the pedals to DBW. Next to it, "
-               "<b>DISENGAGE</b> drops DBW at once."),
+    ("engage", "<b>▶ ENGAGE</b>: hands the pedals to DBW at once (there is no confirmation dialog); Messages "
+               "logs the mode it engaged with. Next to it, <b>DISENGAGE</b> drops DBW at once."),
     ("info", "ENGAGED / not engaged, speed, and how far the driver presses the brake pedal."),
     ("mode", "<b>Control mode</b>: <b>PID speed control</b> or <b>Manual pedal positions</b>."),
     ("state", "What speed_pid is doing: mode, target or set pedals, measured speed and the pedal outputs."),
@@ -537,6 +539,8 @@ story += [figure("14_block_dbw_pid", "DBW control in PID speed control mode (exa
             "route CSV (<b>Browse…</b>), set <b>scale</b> (1.0 = the recorded speeds) and <b>lookahead</b> "
             "(seconds), then <b>▶ Start route</b>. <b>■ Stop route</b> sets the target to 0 and goes back to the "
             "typed target. The line below says whether route_speed is running."),
+    ("profile", "<b>Create profile ▾</b>: makes a route from a recorded drive and loads it into the route box "
+                "(below)."),
     ("settings", "<b>Settings</b> of speed_pid (table below). Edit, then <b>Apply settings</b>: only the changed "
                  "values are sent."),
 ])]
@@ -551,9 +555,25 @@ story += [table([["Setting", "Meaning", "Default"],
           Spacer(1, 6),
           P("The accelerator rises in small steps with a pause between them because the Leaf cuts the throttle when "
             "the accelerator jumps.", "small"), Spacer(1, 6)]
-story += [KT([P("<b>▶ ENGAGE</b> asks first and shows what will happen. Before you click <b>Yes</b>: "
-                          "foot <b>off</b> the brake, hands still for about 1 s."),
-                        plain("30_engage_confirm", "Confirmation before DBW engages.", 3.1 * inch)])]
+story += [callout("<b>▶ ENGAGE</b> does not ask first: it engages as soon as it is clicked. Before clicking it, "
+                  "take your foot <b>off</b> the brake and keep your hands still for about 1 s.", "warn")]
+story += h3("Create profile: a route from a recorded drive")
+story += [figure("26_create_profile", "Create profile ▾ lists the recorded bags, newest first.", [
+    ("btn", "<b>Create profile ▾</b>, right of <b>■ Stop route</b>."),
+    ("list", "The 15 newest bags from the run folders and <font name='Mono'>~/Downloads/PS5_Serial</font>: date, "
+             "bag, run (or folder) and size. <b>✓ route made</b> marks bags that already have a route. "
+             "<b>Other bag folder…</b> at the bottom picks any other bag."),
+], width=5.6 * inch)]
+story += bullets(["Click a bag. Its route is made in the background, in about a second (the button shows "
+                  "<i>Creating…</i>), and loaded into the route box. Messages says how many points and minutes it has.",
+                  "The route is saved next to the bag as <font name='Mono'>route_&lt;bag date-time&gt;.csv</font>, "
+                  "for example <font name='Mono'>&lt;run&gt;/ros/route_2026_12_12-01_11_08.csv</font>. It holds time, "
+                  "latitude, longitude and speed (mph), 10 points a second, from the Xsens GPS position and speed in "
+                  "the bag (<font name='Mono'>export_route_csv.py</font>).",
+                  "A bag that already has a route just loads it. A bag recorded without the Xsens running has no "
+                  "GPS; a message says so.",
+                  "Then set <b>scale</b> and <b>lookahead</b> and click <b>▶ Start route</b> as usual. A bag that is "
+                  "still being recorded is not listed."])
 story += h3("Manual pedal positions")
 story += [figure("15_block_dbw_manual", "DBW control in manual mode (example: accelerator held at 10 %).", [
     ("mode", "<b>Manual pedal positions</b> selected."),
@@ -571,7 +591,7 @@ story += [callout("Changing the control mode sets the target to 0 and both manua
 
 story += h2("4.4 Background processes")
 story += [figure("16_block_monitor", "Background processes (example values): every row is green.", [
-    ("viewbev", "<b>View BEV</b>: shows the BEV camera window inside the logger (4.6)."),
+    ("viewbev", "<b>View BEV</b>: opens the <b>BEV view</b> tab next to Messages (4.6)."),
 ], width=5.6 * inch)]
 story += [P("Each row is one program of the road test. The dot is <font color='#16a34a'><b>green</b></font> when it "
             "works, <font color='#d97706'><b>amber</b></font> when it is waiting, <font color='#dc2626'><b>red</b>"
@@ -594,24 +614,46 @@ story += [P("Each row is one program of the road test. The dot is <font color='#
                 [1.3 * inch, 2.75 * inch, AVAIL_W - 4.05 * inch])]
 
 story += h2("4.5 Messages")
-story += [figure("17_block_messages", "Messages (example).", None, keys=[], width=4.2 * inch)]
+story += [figure("17_block_messages", "Messages (example).", [
+    ("tabs", "<b>Messages</b> | <b>BEV view</b> | <b>Speed view</b>: the three tabs of this block. Click one to "
+             "switch; the other two keep running in the background."),
+], width=4.2 * inch)]
 story += bullets(["Every command the logger sends (lines starting with <b>&gt;</b>) and its reply (green = OK, "
                   "red = refused or failed).",
                   "ESP32 state changes (SAFE → DBW, trips) and warnings printed by the background programs."])
 
 story += h2("4.6 BEV view")
-story += [figure("18_bev_view", "The BEV view. (In this screenshot a stand-in shows the three recorded camera "
-                                "images; on the car the BEV program's own window appears here.)", [
-    ("pill", "BEV status (running, with its process ID)."),
-    ("subtabs", "<b>Road test</b> goes back to the Road test tab. No sub-tab is highlighted while the BEV view is "
-                "shown."),
+story += [figure("18_bev_view", "The BEV view tab. (In this screenshot the BEV picture is a stand-in, made by the "
+                                "BEV's own code from three recorded camera images; on the car the BEV program's live "
+                                "window appears here.)", [
+    ("tabs", "<b>BEV view</b> selected. While it is shown the block takes two thirds of the width."),
+    ("state", "BEV status: running (with its process ID) or not running."),
+    ("viewbev", "<b>View BEV</b> in Background processes also opens this tab."),
 ])]
 story += bullets(["The BEV window never floats on the desktop: as soon as it opens, the logger moves it into this "
-                  "view, centred, at its own size. <b>View BEV</b> in Background processes opens the view.",
+                  "tab and scales it to fill the block, keeping its shape.",
+                  "The BEV picture: the left, middle and right cameras with their detections, and the fused BEV "
+                  "beside them, from 50 m ahead to 10 m behind the car.",
                   "The BEV starts and stops with the road test.",
                   "If the logger is closed normally, the window goes back to the desktop and the next start of the "
                   "logger takes it in again. If the logger crashes, the BEV keeps running (cameras and recording are "
                   "fine) but its window is lost until the road test is stopped and started again."])
+
+story += h2("4.7 Speed view")
+story += [figure("19_speed_view", "The Speed view tab (example values: a minute of a route, with the BEV safety cap "
+                                  "on from about 38 to 30 s ago).", [
+    ("tabs", "<b>Speed view</b> selected. While it is shown the block takes two thirds of the width."),
+    ("hist", "<b>History</b>: how far back the plot goes: 10, 30, 60, 120 or 300 s. To the right: the latest "
+             "<b>original</b> target, target <b>after BEV</b> and <b>actual</b> speed, in mph."),
+    ("plot", "The live plot. <font color='#64748b'><b>Dashed</b></font>: the target (original), the route's speed. "
+             "<font color='#d97706'><b>Orange</b></font>: the target after the BEV safety cap, the one speed_pid "
+             "gets. <font color='#16a34a'><b>Green</b></font>: the actual speed (Xsens). 0 on the time axis is now."),
+])]
+story += bullets(["Where the orange line drops below the dashed one, the BEV safety cap was on: a person or car in "
+                  "the BEV's path box (or the BEV silent) caps the route target at 10 mph until the path is clear.",
+                  "With a typed target (no route) both targets are that target: the BEV cap applies to routes only.",
+                  "The data keep being collected while another tab is shown, so the history is there when you open "
+                  "the tab. It needs the road test (the GUI bridge) running; without it the plot says so."])
 
 # 5 ------------------------------------------------------------------
 story += h1("5. A road test, step by step")
@@ -628,11 +670,13 @@ story += steps([
     "ignition ON.",
     "<b>ROS bag recording › ● Record</b>. Wait for <b>24/24 topics</b>.",
     "<b>DBW control</b>: choose the control mode and set it up, for example <b>PID speed control</b>, target "
-    "<b>5</b> mph, <b>Set target</b>; or pick a route CSV.",
-    "<b>▶ ENGAGE</b>, read the dialog, foot off the brake, then <b>Yes</b>. The badge turns <b>DBW</b>.",
+    "<b>5</b> mph, <b>Set target</b>; or pick a route CSV, or make one from an earlier drive with "
+    "<b>Create profile ▾</b>.",
+    "Foot off the brake, hands still, then <b>▶ ENGAGE</b>: it engages at once, without a dialog. The badge "
+    "turns <b>DBW</b>.",
     "Following a route: <b>▶ Start route</b>.",
-    "Drive. Watch <b>Messages</b> and the badge. To take over at any time: brake pedal, <b>F12</b> or "
-    "<b>DISENGAGE</b>.",
+    "Drive. Watch the badge and <b>Messages</b>, <b>BEV view</b> or <b>Speed view</b>. To take over at any "
+    "time: brake pedal, <b>F12</b> or <b>DISENGAGE</b>.",
     "At the end: disengage, stop the car, put it in <b>Park</b>.",
     "<b>ROS bag recording › ■ Stop</b>.",
     "<b>■ Stop road test</b> and confirm.",
@@ -733,6 +777,12 @@ story += [table([["Problem", "What to do"],
                                                            "the road test."],
                  ["The bag shows fewer than 24 topics", "Start the road test (and wait for the BEV) before "
                                                         "recording; missing programs mean missing topics."],
+                 ["Create profile: \"not in bag (no Xsens GPS recorded)\"", "That bag was recorded without the "
+                                                                          "Xsens running. Pick a bag recorded "
+                                                                          "during a road test."],
+                 ["Speed view: \"no speed data\"", "The road test (GUI bridge) is not running. The original "
+                                                    "target appears after the road test was started with this "
+                                                    "version."],
                  ["A processing step failed", "Open its log in <font name='Mono'>&lt;run&gt;/logs/</font>; the last "
                                               "lines say why."],
                  ["Warning lights or USB drops when the car starts", "The ESP32 USB cable must go through the USB "
@@ -743,10 +793,12 @@ story += [code("python3 -m venv ~/data_acquisition/code/gui/.venv\n"
                "~/data_acquisition/code/gui/.venv/bin/pip install customtkinter pillow matplotlib pandas python-xlib")]
 
 # 8 ------------------------------------------------------------------
+story += [CondPageBreak(3.2 * inch)]
 story += h1("8. Files and folders")
 story += h2("Inside a run folder")
 story += [table([["Path", "What it holds"],
-                 ["ros/rosbag2_<date-time>/", "The ROS 2 bag of the drive"],
+                 ["ros/rosbag2_&lt;date-time&gt;/", "The ROS 2 bag of the drive"],
+                 ["ros/route_&lt;date-time&gt;.csv", "A route made from that bag (Create profile)"],
                  ["ros/ros_data_20hz.csv", "The bag as a 20 Hz table (Process › ROS 20 Hz)"],
                  ["ros/camera_left|middle|right/", "BEV camera images taken from the bag"],
                  ["leafspy/Log_….csv", "The raw LeafSpy log, and its 20 Hz table (…_20hz.csv)"],
@@ -761,8 +813,11 @@ story += [table([["Path", "What it is"],
                                                   "x11embed.py (BEV view), run_gui.sh, GUI_README.md"],
                  ["~/data_acquisition/code/ros, leafspy, comma, merge/", "The processing scripts behind Process"],
                  ["~/Downloads/PS5_Serial/", "The road test: road_test.sh, car_serial.py, speed_pid.py, "
-                                             "route_speed.py, dbw_gui_bridge.py, ROAD_TEST_INSTRUCTIONS.md"],
-                 ["~/data_acquisition/code/CamBEV/", "The BEV cameras (run_bev.sh)"]],
+                                             "route_speed.py, dbw_gui_bridge.py, export_route_csv.py, "
+                                             "ROAD_TEST_INSTRUCTIONS.md (copied to code/road_test/)"],
+                 ["~/data_acquisition/code/CamBEV/", "The BEV cameras: run_bev.sh, bev_depth/, configs/ "
+                                                     "(BEV range, path box)"],
+                 ["~/data_acquisition/code/docs/", "This manual; manual_src/ rebuilds it"]],
                 [2.6 * inch, AVAIL_W - 2.6 * inch])]
 
 # Appendix ------------------------------------------------------------

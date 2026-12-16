@@ -13,6 +13,10 @@ example values.
 
    It uses the run `2026-12-12_01-09_road_test` for the Data control and View data screenshots.
 
+   Before it, make the BEV view's stand-in picture (the BEV's own dashboard from three recorded camera
+   frames) with the BEV's Python: `~/data_acquisition/code/CamBEV/.venv/bin/python make_bev_standin.py`
+   (-> shots/bev_standin.png). The Speed view screenshot uses example values made in `shoot.py`.
+
 2. **PDF** (`build_manual.py`, needs `pip install reportlab pillow`):
 
        python3 build_manual.py ../INSPIRE_AV_Data_Logger_Manual.pdf
