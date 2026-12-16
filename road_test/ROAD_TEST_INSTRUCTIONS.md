@@ -34,7 +34,7 @@ one's status and last line):
 |---|---|
 | xsens | Xsens MTi driver (GPS position and velocity) |
 | ouster | Ouster lidar driver, started once the sensor answers on the network |
-| bev cameras | `~/SingleCameBev/run_bev.sh`: 3 cameras, fused BEV window (shown inside the GUI: Road test > BEV cameras row > View BEV), `/bev/path_obstacle`, camera topics for the bag. `BEV_OPTS=--display-bev` (or the GUI's "BEV window only" switch) = fused BEV only; `NO_BEV=1` = don't start it |
+| bev cameras | `~/data_acquisition/code/CamBEV/run_bev.sh`: 3 cameras, fused BEV window (shown inside the GUI: Road test > BEV cameras row > View BEV), `/bev/path_obstacle`, camera topics for the bag. `BEV_OPTS=--display-bev` (or the GUI's "BEV window only" switch) = fused BEV only; `NO_BEV=1` = don't start it |
 | car_serial | `car_serial.py --ros`, started automatically |
 | speed_pid | speed PID, target 0 mph |
 | ESP32 status | `/dbw/status` monitor |
@@ -62,7 +62,7 @@ steering angle from then on. **■ Stop BEV** / **▶ Start BEV** in the GUI sto
 it and run it in the same pane again. By hand, for testing without the session:
 
 ```bash
-cd ~/SingleCameBev
+cd ~/data_acquisition/code/CamBEV
 ./run_bev.sh                 # camera views + fused BEV
 ./run_bev.sh --display-bev   # fused BEV only
 ./run_bev.sh --no-trajectory # no purple path box / no ROS link
@@ -82,7 +82,7 @@ Check:
   - route_speed caps its target at **10 mph**
 - Press `q` or `Esc` in the BEV window to stop.
 
-BEV settings are in `~/SingleCameBev/configs/three_camera_bev_local.yaml`, in the `trajectory:` block:
+BEV settings are in `~/data_acquisition/code/CamBEV/configs/three_camera_bev_local.yaml`, in the `trajectory:` block:
 
 - `length_m`, `width_m`: box size
 - `obstacle_classes`: which detections count

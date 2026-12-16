@@ -22,6 +22,12 @@ in `data/`, with one folder per drive (a "run"). Every script takes
   gui/      run_gui.sh, acquisition_gui.py, data_viewer.py, assets/ (INSPIRE logo, icons)   the GUI below
   merge/    merge_20hz.py               the three 20 Hz files -> merged_data_20hz.csv
             MERGE_20HZ_README.md        merge modes and output columns
+  CamBEV/   run_bev.sh                  the live three-camera BEV road_test.sh starts (cameras, fused BEV,
+                                        /bev/path_obstacle, /bev/camera/*); README.md has the setup
+            bev_depth/                  the BEV code (multicam_infer.py is the live dashboard)
+            configs/three_camera_bev_local.yaml   cameras, BEV range, path box
+  road_test/  copy of the road test scripts (live copy: ~/Downloads/PS5_Serial)
+  docs/     INSPIRE_AV_Data_Logger_Manual.pdf, manual_src/
 
 ~/data_acquisition/data/<run>/         data, one folder per drive, e.g. 2026-12-08_test_mixed
   comma/
@@ -228,6 +234,11 @@ For test files recorded at different times, use
 - **DBW driving code** (`road_test.sh`, `car_serial.py`, `speed_pid.py`,
   `record_bag.sh`, ...) stays in `~/Downloads/PS5_Serial/`. `road_test.sh`
   starts those scripts by relative name.
+- **The BEV** moved from `~/SingleCameBev` (later `~/CamBEV`) to `code/CamBEV/` on 2026-12-16. Its
+  Python environment (`CamBEV/.venv`), model weights (`CamBEV/models/`), Depth-Anything-V2
+  (`CamBEV/third_party/`) and recorded runs (`CamBEV/runs/`) are on this machine only, not in git;
+  `CamBEV/README.md` says how to set them up. Its earlier git history is in
+  `~/CamBEV_original_git` and on GitHub (LittleWebCat/SingleCameBev).
 - **openpilot** stays in `~/openpilot`. The comma scripts there are the
   originals these were copied from.
 - **Older copies** in `~/Downloads/PS5_Serial/`, `~/openpilot/.../controls/`

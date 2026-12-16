@@ -16,7 +16,7 @@ window is closed. Recording/BEV started elsewhere are detected (pgrep) and can
 be stopped here too.
 
 Paths (environment overrides): DBW_DIR (~/Downloads/PS5_Serial),
-BEV_SH (~/SingleCameBev/run_bev.sh), DRIVE_DATA (~/data_acquisition/data),
+BEV_SH (~/data_acquisition/code/CamBEV/run_bev.sh), DRIVE_DATA (~/data_acquisition/data),
 DBW_SESSION (dbw).
 """
 import datetime
@@ -47,7 +47,7 @@ HOME = os.path.expanduser("~")
 CODE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_ROOT = os.path.expanduser(os.environ.get("DRIVE_DATA", "~/data_acquisition/data"))
 DBW_DIR = os.path.expanduser(os.environ.get("DBW_DIR", "~/Downloads/PS5_Serial"))
-BEV_SH = os.path.expanduser(os.environ.get("BEV_SH", "~/SingleCameBev/run_bev.sh"))
+BEV_SH = os.path.expanduser(os.environ.get("BEV_SH", "~/data_acquisition/code/CamBEV/run_bev.sh"))
 SESSION = os.environ.get("DBW_SESSION", "dbw")
 PID_STATE = os.environ.get("SPEED_PID_STATE", "/tmp/speed_pid_state.json")   # written by speed_pid.py, 2 Hz
 BRIDGE_SOCK = os.environ.get("DBW_BRIDGE_SOCK", "/tmp/dbw_bridge.sock")        # dbw_gui_bridge.py (road_test.sh)

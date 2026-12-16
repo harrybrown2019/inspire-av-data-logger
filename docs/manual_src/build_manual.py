@@ -349,7 +349,7 @@ story += [table([["What", "Where"],
                                        "(a <i>run</i>)"],
                  ["Road test scripts", "<font name='Mono'>~/Downloads/PS5_Serial/</font> "
                                        "(<font name='Mono'>road_test.sh</font>, car_serial, speed_pid, …)"],
-                 ["BEV cameras", "<font name='Mono'>~/SingleCameBev/run_bev.sh</font>"]],
+                 ["BEV cameras", "<font name='Mono'>~/data_acquisition/code/CamBEV/run_bev.sh</font>"]],
                 [1.45 * inch, AVAIL_W - 1.45 * inch])]
 story += h2("About the screenshots")
 story += [P("The screenshots use the default dark theme. Screenshots of the <b>Road test</b> tab while a test is "
@@ -762,7 +762,7 @@ story += [table([["Path", "What it is"],
                  ["~/data_acquisition/code/ros, leafspy, comma, merge/", "The processing scripts behind Process"],
                  ["~/Downloads/PS5_Serial/", "The road test: road_test.sh, car_serial.py, speed_pid.py, "
                                              "route_speed.py, dbw_gui_bridge.py, ROAD_TEST_INSTRUCTIONS.md"],
-                 ["~/SingleCameBev/", "The BEV cameras (run_bev.sh)"]],
+                 ["~/data_acquisition/code/CamBEV/", "The BEV cameras (run_bev.sh)"]],
                 [2.6 * inch, AVAIL_W - 2.6 * inch])]
 
 # Appendix ------------------------------------------------------------

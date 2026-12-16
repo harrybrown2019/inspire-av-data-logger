@@ -21,7 +21,7 @@ is further than --relock-m. If even the nearest point is further than --max-off-
 car is off the recorded route and the target becomes --off-route-mph (default 0 = PID brakes;
 you still have the brake pedal / d / F12).
 
-BEV obstacle cap: run_bev.sh (SingleCameBev) publishes /bev/path_obstacle (Bool, ~5 Hz) = a
+BEV obstacle cap: run_bev.sh (CamBEV) publishes /bev/path_obstacle (Bool, ~5 Hz) = a
 person or car is inside the purple predicted-path box. While True (and for --bev-hold-s after the
 last True), a route target above --bev-cap-mph is capped to it. If the BEV was seen and then goes
 silent for --bev-timeout s, the cap is also applied (fail-safe) until it comes back. If the BEV

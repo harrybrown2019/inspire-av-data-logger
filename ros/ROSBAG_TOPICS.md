@@ -67,7 +67,7 @@ The lidar was not running during the 11-03 run, so these rates are typical value
 | `/gnss_pose` | PoseStamped | 100 Hz | The same lat/lon/alt as `/filter/positionlla` in `position` (**degrees, not metres**), plus orientation as a quaternion (heading/roll/pitch). |
 | `/imu/data` | Imu | Normally 100 Hz (not in the 11-03 bag) | Orientation quaternion, angular velocity (rad/s) and acceleration (m/s²). |
 
-## BEV (only while `~/SingleCameBev/run_bev.sh` is running)
+## BEV (only while `~/data_acquisition/code/CamBEV/run_bev.sh` is running)
 
 The BEV owns the camera devices, so camera images are only in the bag while `run_bev.sh` runs.
 Since 2026-12-08 each camera has its own capture thread (`bev_depth/threaded_capture.py`), so the

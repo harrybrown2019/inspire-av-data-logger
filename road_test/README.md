@@ -19,4 +19,4 @@ Start with `ROAD_TEST_INSTRUCTIONS.md`. Main pieces:
 | `dbw_console.py`, `dbw_cmds.sh` | Command-line console (e, d, s, ap, bmax, ...). |
 | the rest | Calibration and test tools (accel / brake / staircase tests, plotting). |
 
-Not included: recorded data (rosbags, logs, CSVs) and the BEV (`~/SingleCameBev/run_bev.sh`).
+Not included: recorded data (rosbags, logs, CSVs). The BEV that `road_test.sh` starts is in `../CamBEV/` (`run_bev.sh`).

@@ -10,7 +10,7 @@
 # The Ouster pane waits until the lidar answers on the network (os-<serial>.local), then
 # launches ouster_ros with ~/ros2_ws/config/ouster/os2_128u_driver_params.yaml; /ouster/points
 # appears about 20 s later. NO_OUSTER=1 ./road_test.sh leaves the pane as a plain shell.
-# The BEV (~/SingleCameBev/run_bev.sh: 3 cameras, fused BEV window, /bev/path_obstacle, camera
+# The BEV (~/data_acquisition/code/CamBEV/run_bev.sh: 3 cameras, fused BEV window, /bev/path_obstacle, camera
 # topics for the bag) starts in its own pane too; its steering box follows /dbw/steering_meas once
 # car_serial connects (straight ahead until then). BEV_OPTS=--display-bev ./road_test.sh = fused BEV
 # window only; NO_BEV=1 ./road_test.sh leaves the pane as a plain shell. q / Esc in the BEV window or
@@ -20,7 +20,7 @@
 # stops it (Ctrl-C again during the 5 s wait if it doesn't stop). It never engages by itself.
 # route_speed.py is also TYPED BUT NOT RUN (top right): press Enter to let
 # the recorded route set the target speed; Ctrl-C there = target 0, back to manual `s`.
-# With ~/SingleCameBev/run_bev.sh running, a person/car in the BEV's purple path box caps
+# With ~/data_acquisition/code/CamBEV/run_bev.sh running, a person/car in the BEV's purple path box caps
 # the route target at 10 mph (/bev/path_obstacle; route_speed.py --bev-cap-mph / --no-bev).
 #
 #   ./road_test.sh start            start the session in the background (what the GUI runs)
@@ -32,7 +32,7 @@
 SESSION=dbw
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ROUTE_CSV="${ROUTE_CSV:-$(cd "$DIR" && ls -t route_*.csv 2>/dev/null | head -1)}"
-BEV_SH="${BEV_SH:-$HOME/SingleCameBev/run_bev.sh}"
+BEV_SH="${BEV_SH:-$HOME/data_acquisition/code/CamBEV/run_bev.sh}"
 BEV_OPTS="${BEV_OPTS:-}"
 ROUTE_OPTS="${ROUTE_OPTS:---scale 1.0 --lookahead-s 4}"   # 100 % of recorded speed, 4 s lookahead (11-03; was 0.7 / 2)
 # LOCALHOST: every node runs on this PC, so keep DDS discovery off the network.

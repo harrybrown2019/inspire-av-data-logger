@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Record a road-test bag with the same ROS env as road_test.sh (avoids the empty-bag discovery problem).
 # Before driving, check the output lists "Subscribed to topic '/dbw/accel_cmd'", '/filter/velocity' and '/gnss'.
-# Cameras: the three roof cameras are published by the BEV (~/SingleCameBev/run_bev.sh) -- the BEV
+# Cameras: the three roof cameras are published by the BEV (~/data_acquisition/code/CamBEV/run_bev.sh) -- the BEV
 # owns the camera devices, so camera images are only in the bag while run_bev.sh is running.
 # Start run_bev.sh (any order) and check for "Subscribed to topic '/bev/camera/middle/compressed'".
 # Adds roughly 2-3 MB/s (JPEG, 3 x 640x480 @ ~20 fps).
