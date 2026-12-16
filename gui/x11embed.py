@@ -112,6 +112,14 @@ class X11:
         except error.XError:
             pass
 
+    def fit(self, w, x, y, width, height):
+        """Move and resize an embedded window (its program scales its picture to the new size)."""
+        try:
+            w.configure(x=max(0, int(x)), y=max(0, int(y)), width=max(1, int(width)), height=max(1, int(height)))
+            self.d.flush()
+        except error.XError:
+            pass
+
     def activate(self, w):
         """Ask the window manager to show, raise and focus `w` (EWMH _NET_ACTIVE_WINDOW)."""
         try:

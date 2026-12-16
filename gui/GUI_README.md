@@ -28,11 +28,17 @@ below). Collect data has two sub-tabs:
 | Sub-tab | What it shows |
 |---|---|
 | **Data control** | The cards described in the steps below. |
-| **Road test** | The whole road test, without a command line. **▶ Start road test** runs `road_test.sh start`: the `dbw` tmux session (Xsens, Ouster, the BEV, car_serial, speed_pid, ESP32 status, route_speed and the *gui bridge*, `dbw_gui_bridge.py`) in the background. The BEV starts with it. **ROS bag** (first row, so you start the bag before engaging): **● Record** / **■ Stop** into `<run>/ros/` of the run picked on the Data control page, with the elapsed time, bag size and how many of the 24 topics are subscribed. **▶ ENGAGE** (asks first) and **⏻ DISENGAGE** (also F12 anywhere in the GUI), with the ESP32 state badge, speed and driver brake. **Control mode**: **PID speed control** (typed target with **Set target**, or a route CSV with **▶ Start route** / **■ Stop route**) or **Manual pedal positions** (one constant accelerator *or* brake %, **Apply**, **Release**). **Settings**: accel / brake cap, accel rise, step, hold, kp, ki, then **Apply settings**. **Background processes** shows a status and the last line of each pane (ESP32 status abbreviated; the BEV cameras row has **View BEV**, which shows the BEV inside the GUI); **Messages** logs every command and reply, ESP32 state changes and pane warnings. **■ Stop road test** closes the whole session after you confirm (car stopped, in Park, disengaged). **Terminal view (debug)** opens the tmux session in a terminal. See `~/Downloads/PS5_Serial/ROAD_TEST_INSTRUCTIONS.md`. |
+| **Road test** | The whole road test, without a command line. **▶ Start road test** runs `road_test.sh start`: the `dbw` tmux session (Xsens, Ouster, the BEV, car_serial, speed_pid, ESP32 status, route_speed and the *gui bridge*, `dbw_gui_bridge.py`) in the background. The BEV starts with it. **ROS bag** (first row, so you start the bag before engaging): **● Record** / **■ Stop** into `<run>/ros/` of the run picked on the Data control page, with the elapsed time, bag size and how many of the 24 topics are subscribed. **▶ ENGAGE** (asks first) and **⏻ DISENGAGE** (also F12 anywhere in the GUI), with the ESP32 state badge, speed and driver brake. **Control mode**: **PID speed control** (typed target with **Set target**, or a route CSV with **▶ Start route** / **■ Stop route**) or **Manual pedal positions** (one constant accelerator *or* brake %, **Apply**, **Release**). **Settings**: accel / brake cap, accel rise, step, hold, kp, ki, then **Apply settings**. **Background processes** shows a status and the last line of each pane (ESP32 status abbreviated; the BEV cameras row has **View BEV**). Next to it, one block with two tabs: **Messages** logs every command and reply, ESP32 state changes and pane warnings; **BEV view** shows the BEV inside the GUI. **■ Stop road test** closes the whole session after you confirm (car stopped, in Park, disengaged). **Terminal view (debug)** opens the tmux session in a terminal. See `~/Downloads/PS5_Serial/ROAD_TEST_INSTRUCTIONS.md`. |
 
 The BEV window never floats: as soon as `run_bev.sh` opens it, the GUI moves it
-into its BEV view (centred, at its own size). **View BEV** (Road test tab, in the
-BEV cameras row of *Background processes*) shows that view; **Road test** goes back. When the GUI closes normally it puts the BEV window
+into the **BEV view** tab of the Road test tab, next to **Messages** (the right-hand
+block; click **Messages** or **BEV view** to switch). With **BEV view** the block takes
+two thirds of the width (Background processes one third). The BEV is scaled to fill
+the block and keeps its shape: its window is resizable (`multicam_infer.py` makes it
+with `WINDOW_NORMAL`) and its dashboard is wide and short, the three cameras in a row
+with the fused BEV (50 m ahead, 10 m behind) beside them (`--dashboard-layout side`,
+the default; `stacked` puts the BEV under the cameras). **View BEV** in the BEV cameras row of *Background processes*
+also opens that tab. When the GUI closes normally it puts the BEV window
 back on the desktop (the next GUI start takes it in again). If the GUI is killed
 hard, the BEV keeps running (cameras and recording are fine) but its window is
 lost: stop and start the BEV to get it back. This needs python-xlib in the GUI's
@@ -216,7 +222,7 @@ taken near that moment.
 |---|---|
 | `acquisition_gui.py` | The main window. |
 | `data_viewer.py` | The data viewer. |
-| `x11embed.py` | Moves the BEV window into the GUI's BEV view (View BEV) and back to the desktop on close. |
+| `x11embed.py` | Moves the BEV window into the Road test tab's BEV view and resizes it there, and back to the desktop on close. |
 | `run_gui.sh` | Starts the GUI with its Python environment. |
 | `data_acquisition.desktop` | The desktop and app-menu shortcut. |
 | `assets/` | The INSPIRE logo and app icons. |

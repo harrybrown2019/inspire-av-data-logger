@@ -344,12 +344,11 @@ class App:
         body = ctk.CTkFrame(page, fg_color="transparent")
         body.pack(fill="both", expand=True)
         self.x11 = None           # X connection for View BEV (x11embed.py), opened when first needed
-        self.bev_win = None       # the BEV's OpenCV window while it is inside the GUI (BEV view page)
+        self.bev_win = None       # the BEV's OpenCV window while it is inside the GUI (Road test > BEV view)
         self.road_starting = 0    # time road_test.sh start was launched from the Road test tab
         self.bridge_seq = 0       # last gui-bridge event shown in the message log
         self.pane_seen = {}       # pane -> last warning line logged
-        self.sub_pages = {"controls": body, "road": self._build_road_page(page),
-                          "bevview": self._build_bev_view(page)}   # not a sub-tab button: View BEV opens it
+        self.sub_pages = {"controls": body, "road": self._build_road_page(page)}
         self.subtab = "controls"
         self.subtabs.set(self.subtab_names["controls"])
         self.viewer = None        # "View data" tab, built the first time it is opened
@@ -768,9 +767,8 @@ class App:
 
     # ------------------------------------------------------------------ Collect data sub-tabs
     def show_subtab(self, key):
-        """Data control / Road test pages of the Collect data tab, and the BEV view (View BEV), which has
-        no sub-tab button of its own: none is selected, so clicking Road test goes back."""
-        self.subtabs.set(self.subtab_names.get(key, ""))
+        """Data control / Road test pages of the Collect data tab."""
+        self.subtabs.set(self.subtab_names[key])
         if key == self.subtab:
             return
         self.sub_pages[self.subtab].pack_forget()
@@ -779,9 +777,6 @@ class App:
         self.root.update_idletasks()
         if key == "road":
             self.road_tick(self.dbw_running())
-        elif key == "bevview":
-            self.bev_tick()
-            self.root.after(150, self.center_bev)
 
     def get_x11(self):
         if self.x11 is None:
@@ -795,20 +790,6 @@ class App:
                          "install: ~/data_acquisition/code/gui/.venv/bin/pip install python-xlib")
                 self.x11 = False
         return self.x11 or None
-
-    def _build_bev_view(self, parent):
-        pg, bar = self._page(parent)
-        self.bev_pill = self.pill(bar, width=460)
-        self.bev_pill.pack(side="left")
-        self.lbl(bar, "Road test (above) goes back", muted=True, size=12).pack(side="left", padx=14)
-        host = tk.Frame(pg, bg="#0b1120", highlightthickness=0, bd=0)
-        host.pack(fill="both", expand=True, padx=16, pady=(0, 16))
-        self.bev_msg = ctk.CTkLabel(host, text="", text_color="#94a3b8", fg_color="#0b1120", font=self.font(15),
-                                    justify="center")
-        self.bev_msg.place(relx=0.5, rely=0.5, anchor="center")
-        host.bind("<Configure>", lambda e: self.center_bev())
-        self.bev_host = host
-        return pg
 
     def block_title(self, parent, text, **pack):
         """Title at the top of a block (Road test tab). Ubuntu is a variable font and Tk can't pick its
@@ -966,6 +947,7 @@ class App:
         mon.columnconfigure(0, weight=3, uniform="mon")
         mon.columnconfigure(1, weight=2, uniform="mon")
         mon.rowconfigure(0, weight=1)
+        self.mon_grid = mon       # BEV view widens the right column (show_right)
         left = ctk.CTkFrame(mon, fg_color=C["tile"], corner_radius=12, border_width=1, border_color=C["border"])
         left.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
         head = ctk.CTkFrame(left, fg_color="transparent")
@@ -998,14 +980,52 @@ class App:
             self.mon[key] = (dot, summ, last)
         right = ctk.CTkFrame(mon, fg_color=C["tile"], corner_radius=12, border_width=1, border_color=C["border"])
         right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
-        self.block_title(right, "Messages", fill="x", padx=14, pady=(10, 4))
+        # Messages or the BEV view (the BEV's window, moved in as soon as it opens), one at a time
+        rhead = ctk.CTkFrame(right, fg_color="transparent")
+        rhead.pack(fill="x", padx=14, pady=(10, 6))
+        self.right_names = {"msgs": "Messages", "bev": "BEV view"}
+        self.right_seg = ctk.CTkSegmentedButton(
+            rhead, values=list(self.right_names.values()), font=self.title_font, height=30, corner_radius=10,
+            fg_color=C["soft"], unselected_color=C["soft"], unselected_hover_color=C["soft_hi"],
+            selected_color=("#bfdbfe", "#2563eb"), selected_hover_color=("#93c5fd", "#1d4ed8"),
+            text_color=C["text"],
+            command=lambda v: self.show_right(next(k for k, n in self.right_names.items() if n == v)))
+        self.right_seg.pack(side="left")
+        self.bev_state = self.lbl(rhead, "", muted=True, size=12)
+        self.bev_state.pack(side="right")
         self.road_log = ctk.CTkTextbox(right, font=self.font(12, mono=True), wrap="word", fg_color=C["console"],
                                        text_color=C["console_fg"], corner_radius=10, border_width=0)
-        self.road_log.pack(fill="both", expand=True, padx=10, pady=(0, 10))
+        host = tk.Frame(right, bg="#0b1120", highlightthickness=0, bd=0)
+        self.bev_msg = ctk.CTkLabel(host, text="", text_color="#94a3b8", fg_color="#0b1120", font=self.font(14),
+                                    justify="center")
+        self.bev_msg.place(relx=0.5, rely=0.5, anchor="center")
+        host.bind("<Configure>", lambda e: self.fit_bev())
+        self.bev_host = host
+        self.right_pages = {"msgs": self.road_log, "bev": host}
+        self.right_shown = None
+        self.show_right("msgs")
         for tag, col in (("time", "#475569"), ("err", "#f87171"), ("good", "#4ade80"), ("warn", "#fbbf24"),
                          ("gui", "#e2e8f0")):
             self.road_log.tag_config(tag, foreground=col)
         self.road_log.configure(state="disabled")
+
+    def show_right(self, key):
+        """Messages or BEV view in the right block of the Road test tab."""
+        self.right_seg.set(self.right_names[key])
+        if key == self.right_shown:
+            return
+        if self.right_shown:
+            self.right_pages[self.right_shown].pack_forget()
+        self.right_pages[key].pack(fill="both", expand=True, padx=10, pady=(0, 10))
+        self.right_shown = key
+        self.bev_state.configure(text="")
+        # Background processes 3 : 2 Messages, or 1 : 2 BEV view (the BEV dashboard is wide and short)
+        self.mon_grid.columnconfigure(0, weight=1 if key == "bev" else 3)
+        self.mon_grid.columnconfigure(1, weight=2)
+        if key == "bev":
+            self.root.update_idletasks()
+            self.bev_tick()
+            self.fit_bev()
 
     def msg(self, text, tag=None):
         """Line in the Road test tab's message log."""
@@ -1117,12 +1137,9 @@ class App:
                                    if b.get("brake_pedal") is not None else ""))
 
     def view_bev(self):
-        """Show the BEV view page (the BEV window inside the GUI)."""
-        if not self.bev_pids():
-            messagebox.showinfo("View BEV", "The BEV is not running. It starts with the road test "
-                                "(▶ Start road test).")
-            return
-        self.show_subtab("bevview")
+        """BEV cameras row > View BEV: the BEV view tab next to Messages."""
+        self.show_subtab("road")
+        self.show_right("bev")
 
     def apply_settings(self):
         st = self.read_pid_state()
@@ -1374,7 +1391,8 @@ class App:
                  "it never engages by itself", "gui")
         self.say("road test: starting in the background")
 
-    # BEV view: run_bev.sh's OpenCV window, moved into bev_host as soon as it opens (never floats)
+    # BEV view: run_bev.sh's OpenCV window, moved into bev_host (Road test > BEV view tab) as soon as it
+    # opens (never floats) and sized to fill it
     def bev_tick(self, pids=None):
         pids = self.bev_pids() if pids is None else pids
         x = self.get_x11() if pids or self.bev_win is not None else None
@@ -1386,29 +1404,44 @@ class App:
             w = x.find(x11embed.BEV_TITLES)
             if w is not None:
                 self.root.update_idletasks()
+                try:
+                    bw, bh = x.size(w)                    # the BEV opens at its picture's size
+                    self.bev_aspect = bw / bh if bw > 50 and bh > 50 else 1384 / 300
+                except Exception:
+                    self.bev_aspect = 1384 / 300
                 if x.embed(w, self.bev_host.winfo_id()):
                     self.bev_win = w
-                    self.center_bev()
-                    self.say("BEV window shown in the GUI (Road test > BEV cameras > View BEV)")
+                    self.fit_bev()
+                    self.say("BEV window shown in the GUI (Road test > BEV view)")
                 else:
                     self.say("BEV window could not be moved into the GUI (window manager kept it)")
         if self.bev_win is not None:
             self.bev_msg.place_forget()
+            self.fit_bev()
         else:
             self.bev_msg.configure(text="The BEV is starting; its window appears here when it opens…" if pids else
                                    "The BEV is not running.\n\nIt starts with the road test (▶ Start road test).")
             self.bev_msg.place(relx=0.5, rely=0.5, anchor="center")
-        self.set_pill(self.bev_pill, "ok" if pids else "idle",
-                      f"BEV running  (pid {pids[0]})" if pids else "BEV not running")
+        if self.right_shown == "bev":
+            self.bev_state.configure(text=f"● running (pid {pids[0]})" if pids else "● not running",
+                                     text_color="#22c55e" if pids else C["muted"])
 
-    def center_bev(self):
+    def fit_bev(self):
+        """Make the BEV window as big as the BEV view allows, in the shape of its picture, centred (the BEV
+        scales its picture to its window)."""
         if self.bev_win is None or not self.x11:
             return
+        W, H = self.bev_host.winfo_width(), self.bev_host.winfo_height()
+        if W < 20 or H < 20:
+            return
+        a = getattr(self, "bev_aspect", 1384 / 300)
+        w, h = (W, round(W / a)) if W / H < a else (round(H * a), H)
         try:
-            w, h = self.x11.size(self.bev_win)
+            cw, ch = self.x11.size(self.bev_win)
         except Exception:
             return
-        self.x11.place(self.bev_win, (self.bev_host.winfo_width() - w) / 2, (self.bev_host.winfo_height() - h) / 2)
+        if abs(cw - w) > 1 or abs(ch - h) > 1:
+            self.x11.fit(self.bev_win, (W - w) / 2, (H - h) / 2, w, h)
 
     def release_windows(self):
         """Before the GUI closes: hand the BEV window back to the desktop (else X destroys it)."""
