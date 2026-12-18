@@ -334,6 +334,49 @@ toc.levelStyles = [
 ]
 story += [Paragraph("Contents", ParagraphStyle("ctitle", parent=S["h1"])), toc, PageBreak()]
 
+# Quick start ----------------------------------------------------------
+story += h1("Quick start: collecting data manually")
+story += [P("The short version of a drive driven by hand, recorded with ROS, the comma and LeafSpy Pro. "
+            "Details are in sections 3 and 4.")]
+story += h3("Start")
+story += steps([
+    "Start the logger: double-click <b>INSPIRE AV Data Logger</b> on the desktop (section 2).",
+    "<b>Collect data › Data control › 1 Run folder › + New run</b>, then <b>Create</b>. Check that the new run is "
+    "selected: everything below goes into it (3.1).",
+    "LeafSpy Pro on the iPhone, adapter in the OBD-II port: check that <b>Settings › Model year</b> is set to "
+    "<b>BMS</b>, needed for the 2 Hz log rate. Keep the app open for the whole drive (3.3).",
+    "<b>2 Drive › road_test</b>, then <b>▶ Start road test</b>. It starts the sensor drivers; for a manual drive "
+    "you never engage. Wait until the rows in <b>Background processes</b> turn green (4.1).",
+])
+story += h3("Record")
+story += steps([
+    "<b>Restart the car</b> (power off, then on) so the comma starts a new route, and wait until the comma is "
+    "active (its screen shows the camera view).",
+    "Wait until the pill left of <b>● Record</b> says <b>comma clock synced</b> (green). The comma has no "
+    "battery clock, so its time is only right once it is synced; without it the merge fails.",
+    "<b>ROS bag recording › ● Record</b>. Wait for <b>24/24 topics</b> (4.2).",
+    "Drive the test.",
+    "After the test: <b>ROS bag recording › ■ Stop</b>.",
+    "<b>Restart the car</b> again. This ends the comma route, so the test is one route of its own.",
+])
+story += h3("Download")
+story += steps([
+    "comma: open <b>connect.comma.ai</b> and find the route by its start time and the dash cam picture.",
+    "Upload it: <b>upload all logs</b>, and optionally the <b>3 cameras</b>.",
+    "Make the route <b>public</b> and turn on <b>preserve</b>, so it can be downloaded without a login and is "
+    "not deleted.",
+    "Copy the route ID. In <b>3 Data download › comma route ID</b>, paste it with the last <b>/</b> and the "
+    "number after it removed (<font name='Mono'>dongle/route</font>), so the whole route is downloaded, not "
+    "one segment. Click <b>⬇ Download from comma connect</b> (3.3).",
+    "LeafSpy: close LeafSpy Pro and open it again, which makes it upload the log to Dropbox at once, or just "
+    "wait 1 minute.",
+    "Download the newest LeafSpy log from Dropbox into <font name='Mono'>~/Downloads</font>.",
+    "<b>3 Data download › ⬇ Latest from Downloads</b>: it loads the most recent download into the run.",
+    "<b>4 Process › ▶ Run selected</b> with all four steps ticked, ending with <b>Merge</b>. Wait until it "
+    "reports done; the result is <font name='Mono'>&lt;run&gt;/merged_data_20hz.csv</font> (3.4).",
+    "<b>View data</b> to check the result (section 6).",
+])
+
 # 1 ------------------------------------------------------------------
 story += h1("1. About the AV logger")
 story += [P("The INSPIRE AV Data Logger runs a whole test drive of the Nissan Leaf from one window. It starts the "
@@ -436,7 +479,7 @@ story += steps(["Buy <b>LeafSpy Pro</b> in the iOS App Store.",
                 "Turn the car on and plug the black OBD-II adapter into the car's OBD-II port.",
                 "Open LeafSpy Pro and set it up:"])
 story += [table([["Settings section", "Set this"],
-                 ["Model year", "BMS/MTR/INV"],
+                 ["Model year", "<b>BMS</b>, needed for the 2 Hz log rate"],
                  ["Logging", "Turn on <b>Enable data logging</b>, set the interval to <b>&lt; 1 sec</b>, and turn on "
                              "<b>Append YYMMDD to line name</b>, <b>Enable GPS</b>, <b>Always keep GPS active</b> and "
                              "<b>Log cell voltages</b>."],
