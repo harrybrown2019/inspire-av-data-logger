@@ -23,7 +23,7 @@ Config (optional `trajectory:` block in the BEV yaml; defaults = 2025 Nissan Lea
     stale_s: 1.0                   # hide the path if no angle for this long
     status_topic: /dbw/status
     angle_topic: /dbw/steering_meas   # "" to use /dbw/status only
-    obstacle_classes: [person, car, truck, bus, motorcycle]   # detections that count as "in the path"
+    obstacle_classes: [person, car, truck, bus, motorcycle, stop sign]   # only these count as "in the path"
     obstacle_topic: /bev/path_obstacle       # std_msgs/Bool, published every BEV frame
 
 Path obstacle: every frame, fused detections of obstacle_classes whose BEV point lies
@@ -65,7 +65,7 @@ class TrajectoryConfig:
     stale_s: float = 1.0
     status_topic: str = "/dbw/status"
     angle_topic: str = "/dbw/steering_meas"
-    obstacle_classes: tuple = ("person", "car", "truck", "bus", "motorcycle")
+    obstacle_classes: tuple = ("person", "car", "truck", "bus", "motorcycle", "stop sign")
     obstacle_topic: str = "/bev/path_obstacle"
 
 

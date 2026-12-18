@@ -649,8 +649,16 @@ story += [figure("19_speed_view", "The Speed view tab (example values: a minute 
              "<font color='#d97706'><b>Orange</b></font>: the target after the BEV safety cap, the one speed_pid "
              "gets. <font color='#16a34a'><b>Green</b></font>: the actual speed (Xsens). 0 on the time axis is now."),
 ])]
-story += bullets(["Where the orange line drops below the dashed one, the BEV safety cap was on: a person or car in "
-                  "the BEV's path box (or the BEV silent) caps the route target at 10 mph until the path is clear.",
+story += bullets(["Where the orange line drops below the dashed one, the BEV safety cap was on: a road user or stop "
+                  "sign in the BEV's path box (or the BEV silent) caps the route target at 10 mph until the path is "
+                  "clear.",
+                  "The path box starts at the front bumper and bends with the steering wheel. It is 35 m long and "
+                  "7 m wide (±3.5 m from the centre line), narrow enough that cars parked at the kerb stay "
+                  "outside it.",
+                  "Only a person (pedestrian), car, truck, bus, motorcycle or stop sign in the box turns the cap on. "
+                  "Other traffic signs, traffic lights, bicycles and other detections never do. Both settings are "
+                  "in the <b>trajectory:</b> block of CamBEV/configs/three_camera_bev_local.yaml "
+                  "(<b>width_m</b>, <b>obstacle_classes</b>).",
                   "With a typed target (no route) both targets are that target: the BEV cap applies to routes only.",
                   "The data keep being collected while another tab is shown, so the history is there when you open "
                   "the tab. It needs the road test (the GUI bridge) running; without it the plot says so."])

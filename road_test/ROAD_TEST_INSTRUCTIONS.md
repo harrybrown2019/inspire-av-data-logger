@@ -73,10 +73,10 @@ Check:
 - The log shows `Steering trajectory: listening on /dbw/status + /dbw/steering_meas`.
 - **The purple box:**
   - starts at the front bumper
-  - is 35 m long and 10 m wide (±5 m from the centre line)
+  - is 35 m long and 7 m wide (±3.5 m from the centre line)
   - bends with the steering wheel; + = right turn, steering ratio 17:1
 - **Gray `steer +0 (assumed…)` text** in the corner means no steering angle is arriving. The box is then drawn straight ahead (0°).
-- **A person, car, truck, bus or motorcycle inside the box:**
+- **A person, car, truck, bus, motorcycle or stop sign inside the box** (no other sign or object counts):
   - the box turns **red**
   - `/bev/path_obstacle` is published as `True`
   - route_speed caps its target at **10 mph**

@@ -22,7 +22,7 @@ car is off the recorded route and the target becomes --off-route-mph (default 0 
 you still have the brake pedal / d / F12).
 
 BEV obstacle cap: run_bev.sh (CamBEV) publishes /bev/path_obstacle (Bool, ~5 Hz) = a
-person or car is inside the purple predicted-path box. While True (and for --bev-hold-s after the
+person, vehicle or stop sign is inside the purple predicted-path box. While True (and for --bev-hold-s after the
 last True), a route target above --bev-cap-mph is capped to it. If the BEV was seen and then goes
 silent for --bev-timeout s, the cap is also applied (fail-safe) until it comes back. If the BEV
 never started, there is no cap (a warning is logged). --no-bev disables all of this.
@@ -199,7 +199,7 @@ def main():
     ap.add_argument("--gps-timeout", type=float, default=1.0)
     ap.add_argument("--dry-run", action="store_true", help="log targets, publish nothing")
     ap.add_argument("--bev-cap-mph", type=float, default=10.0,
-                    help="cap the target at this while the BEV sees a person/car in the path box")
+                    help="cap the target at this while the BEV sees a person/vehicle/stop sign in the path box")
     ap.add_argument("--bev-topic", default="/bev/path_obstacle")
     ap.add_argument("--bev-hold-s", type=float, default=1.0, help="keep the cap this long after the last True")
     ap.add_argument("--bev-timeout", type=float, default=1.0, help="BEV silent this long (after being seen) -> cap")
