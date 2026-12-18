@@ -377,6 +377,48 @@ story += steps([
     "<b>View data</b> to check the result (section 6).",
 ])
 
+# Common issues --------------------------------------------------------
+story += [PageBreak()]
+story += h1("Common issues and solutions")
+story += h3("1. Red brake warning light after the car sat for several days")
+story += steps([
+    "Turn the car off.",
+    "Press <b>OFF</b> on the battery remote fob, wait a few seconds, then press <b>ON</b>.",
+    "Power the car on.",
+    "If the red brake light is still there, repeat: car off, battery remote OFF then ON, car on. It should go "
+    "away after 1 to 3 tries.",
+])
+story += h3("2. The merge fails")
+story += bullets([
+    "Almost always the three sources (ROS, LeafSpy, comma) do not overlap in time. The error in the <b>Log</b> "
+    "lists each source's start and end time: find the one that is off. A comma time in 1970 or 2023 means the "
+    "comma clock was not synced when recording started (see the Quick start).",
+    "Once you know which source is the problem, you may need to collect the data again.",
+    "If you collected only 1 or 2 sources, you don't need the merge: untick <b>Merge</b> (and the missing "
+    "sources) in <b>4 Process</b>. The 20 Hz table of each source is still made.",
+    "To merge only 2 sources, the merge script can be changed with the help of Claude Code or Codex; it is a "
+    "small change.",
+])
+story += h3("3. GPS navigation mode: the speed drops to 6–9 mph and stops following the target")
+story += bullets([
+    "If the actual speed suddenly drops to 6–9 mph and no longer follows the orange target line in the "
+    "<b>Speed view</b>, press the <b>brake pedal</b> to take over.",
+    "Drive the car back to the start by hand, restart the car, stop and start the road test, and test again.",
+    "Why: it happens now and then when the acceleration command rises faster than the car allows. The car then "
+    "cuts the acceleration power for safety.",
+])
+story += h3("4. Background process lights are not the right colour")
+story += [P("Check the lights in <b>Road test › Background processes</b> before driving (4.4):")]
+story += [table([["Light", "What it should be"],
+                 ["All rows", "<b>Green</b> during GPS navigation mode."],
+                 ["route_speed", "May be <b>grey</b> for a manual-driving data collection (no route running)."],
+                 ["Ouster lidar", "May be <b>grey or yellow</b> if the lidar power was unplugged on purpose to "
+                                  "save storage."],
+                 ["BEV cameras", "Must be <b>green</b> for road testing."]],
+                [1.4 * inch, AVAIL_W - 1.4 * inch]), Spacer(1, 6)]
+story += [callout("If any light is not what you want, click <b>■ Stop road test</b>, then <b>▶ Start road "
+                  "test</b> again. The lights are reset.", "tip")]
+
 # 1 ------------------------------------------------------------------
 story += h1("1. About the AV logger")
 story += [P("The INSPIRE AV Data Logger runs a whole test drive of the Nissan Leaf from one window. It starts the "
