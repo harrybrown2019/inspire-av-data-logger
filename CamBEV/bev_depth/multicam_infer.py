@@ -49,7 +49,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--display", action="store_true", help="Show camera row and fused BEV")
     parser.add_argument("--display-bev", action="store_true", help="Show only the fused BEV")
     parser.add_argument("--dashboard-layout", choices=("side", "stacked"), default="side",
-                        help="side: BEV beside the camera row (default); stacked: BEV under it")
+                        help="side: BEV left of the camera row (default); stacked: BEV under it")
     parser.add_argument("--no-save-images", action="store_true")
     parser.add_argument("--max-frames", type=int, default=None)
     parser.add_argument("--profile", action="store_true")
@@ -332,13 +332,13 @@ def _bev_side_panel(bev: np.ndarray, height: int) -> np.ndarray:
 def compose_dashboard(
     annotated: dict[str, np.ndarray], specs: list[CameraSpec], bev: np.ndarray, layout: str = "side"
 ) -> np.ndarray:
-    """layout "side": the three cameras in a row with the BEV beside them (wide and short: fits the data
+    """layout "side": the BEV on the left with the three cameras in a row to its right (wide and short: fits the data
     logger's Road test > BEV view block, cameras as big as possible). "stacked": the BEV under the cameras."""
     top = np.hstack(
         [_camera_tile(annotated[spec.name], spec.name, spec.traffic_color) for spec in specs]
     )
     if layout == "side":
-        return np.hstack((top, _bev_side_panel(bev, top.shape[0])))
+        return np.hstack((_bev_side_panel(bev, top.shape[0]), top))
     # The BEV band is as tall as the BEV needs at a fixed zoom (the old 70 m / 350 px BEV filled 720 px),
     # so a shorter BEV range gives a shorter dashboard and, scaled into a window, a bigger camera row.
     band = min(720, int(round(bev.shape[0] * DASHBOARD_BEV_ZOOM)))

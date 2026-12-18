@@ -34,7 +34,7 @@ one's status and last line):
 |---|---|
 | xsens | Xsens MTi driver (GPS position and velocity) |
 | ouster | Ouster lidar driver, started once the sensor answers on the network |
-| bev cameras | `~/data_acquisition/code/CamBEV/run_bev.sh`: 3 cameras, fused BEV window (shown inside the GUI: Road test > BEV cameras row > View BEV), `/bev/path_obstacle`, camera topics for the bag. `BEV_OPTS=--display-bev` (or the GUI's "BEV window only" switch) = fused BEV only; `NO_BEV=1` = don't start it |
+| bev cameras | `~/data_acquisition/code/CamBEV/run_bev.sh`: 3 cameras, fused BEV window (shown inside the GUI: Road test > BEV view tab, next to Messages), `/bev/path_obstacle`, camera topics for the bag. `BEV_OPTS=--display-bev` (or the GUI's "BEV window only" switch) = fused BEV only; `NO_BEV=1` = don't start it |
 | car_serial | `car_serial.py --ros`, started automatically |
 | speed_pid | speed PID, target 0 mph |
 | ESP32 status | `/dbw/status` monitor |

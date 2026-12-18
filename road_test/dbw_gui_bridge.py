@@ -75,7 +75,7 @@ def run_bridge():
     from geometry_msgs.msg import Vector3Stamped
     from rcl_interfaces.msg import Parameter, ParameterType, ParameterValue
     from rcl_interfaces.srv import SetParameters
-    from rclpy.executors import MultiThreadedExecutor
+    from rclpy.executors import SingleThreadedExecutor
     from rclpy.node import Node
     from rclpy.qos import qos_profile_sensor_data
     from sensor_msgs.msg import Imu
@@ -96,7 +96,9 @@ def run_bridge():
             self.speed_mph = None
             self.route_target = None
             self.route_raw = None                 # route target before the BEV cap (route_speed)
-            self.speed_hist = deque(maxlen=12)    # (time, mph) at 10 Hz: the GUI's Speed view
+            # (time, mph) at 10 Hz for the GUI's Speed view: 12 s, so a GUI busy for a few seconds loses nothing
+            self.speed_hist = deque(maxlen=120)
+            self.tgt_hist = deque(maxlen=48)      # (time, raw target, route target) at 4 Hz, 12 s, same reason
             self.bev_obstacle = None
             self.events = deque(maxlen=200)          # (seq, unix time, text)
             self.seq = 0
@@ -107,7 +109,10 @@ def run_bridge():
             self.create_subscription(Bool, "/dbw/engaged", self.on_engaged, 10)
             self.create_subscription(String, "/dbw/status", self.on_status, 10)
             self.create_subscription(Float32, "/dbw/brake_meas", self.on_brake, 10)
-            self.create_subscription(Vector3Stamped, "/filter/velocity", self.on_vel, 10)
+            # depth 300 (3 s at 100 Hz): if this process is starved of CPU for a moment the queued speeds are
+            # kept, and on_vel files them by their own stamp, so the Speed view has no gap
+            self.create_subscription(Vector3Stamped, "/filter/velocity", self.on_vel, 300)
+            self.vel_lag_max = 0.0                # worst delay (s) from a speed's stamp to on_vel, since last write
             self.create_subscription(Vector3Stamped, "/filter/positionlla", lambda m: self.tick("gps"), 10)
             self.create_subscription(Imu, "/ouster/imu", lambda m: self.tick("ouster"), qos_profile_sensor_data)
             self.create_subscription(Float32, "/speed_pid/u", lambda m: self.tick("speed_pid"), 10)
@@ -156,8 +161,11 @@ def run_bridge():
             v = msg.vector
             self.speed_mph = (v.x ** 2 + v.y ** 2) ** 0.5 / 0.44704
             now = time.time()
-            if not self.speed_hist or now - self.speed_hist[-1][0] >= 0.095:
-                self.speed_hist.append((round(now, 3), round(self.speed_mph, 3)))
+            st = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+            t = st if st > 0 and -0.05 < now - st < 3.0 else now  # its own time, if it is on this clock
+            self.vel_lag_max = max(self.vel_lag_max, now - t)
+            if not self.speed_hist or t - self.speed_hist[-1][0] >= 0.095:
+                self.speed_hist.append((round(t, 3), round(self.speed_mph, 3)))
 
         def on_route_raw(self, msg):
             self.tick("route_raw")
@@ -176,15 +184,22 @@ def run_bridge():
         def write_state(self):
             with self.lock:
                 events = list(self.events)
+            now = time.time()
+            if self.route_target is not None and self.age("route") is not None and self.age("route") < 2.5:
+                raw = self.route_raw if self.age("route_raw") is not None and self.age("route_raw") < 1.0 \
+                    else self.route_target
+                self.tgt_hist.append((round(now, 3), raw, self.route_target))
             st = {"t": time.time(), "pid": os.getpid(), "state": self.state, "engaged": self.engaged,
                   "esp_status": abbreviate_status(self.status_raw), "esp_status_raw": self.status_raw,
                   "brake_pedal": self.brake_pedal, "speed_mph": self.speed_mph, "route_target": self.route_target,
                   "route_raw_target": self.route_raw, "speed_hist": list(self.speed_hist),
+                  "tgt_hist": list(self.tgt_hist), "vel_lag_max": round(self.vel_lag_max, 3),
                   "bev_obstacle": self.bev_obstacle,
                   "rates": {k: self.rate(k) for k in self.stamps}, "ages": {k: self.age(k) for k in self.stamps},
                   "speed_pid_reachable": self.set_params.service_is_ready(),
                   "car_serial_seen": self.pub_engage.get_subscription_count() > 0,
                   "events": events[-60:]}
+            self.vel_lag_max = 0.0
             try:
                 tmp = STATE + ".tmp"
                 with open(tmp, "w") as f:
@@ -284,7 +299,11 @@ def run_bridge():
 
     rclpy.init()
     node = Bridge()
-    ex = MultiThreadedExecutor(num_threads=2)
+    # Single-threaded: rclpy's MultiThreadedExecutor could not keep up with ~390 msg/s here (Xsens velocity
+    # and position, Ouster IMU at 100 Hz each): ~90 % CPU, falling 3 s behind, so the Speed view had gaps.
+    # SingleThreadedExecutor: ~20 % CPU, no lag. GUI commands run in the socket thread and only wait for
+    # replies, which this executor delivers.
+    ex = SingleThreadedExecutor()
     ex.add_node(node)
     threading.Thread(target=serve, args=(node,), daemon=True).start()
     print(f"DBW GUI bridge: socket {SOCK}, monitor {STATE}. No input here -- use the data logger GUI.",

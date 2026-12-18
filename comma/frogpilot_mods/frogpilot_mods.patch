@@ -1,0 +1,297 @@
+diff --git a/frogpilot/classic_modeld/classic_modeld.py b/frogpilot/classic_modeld/classic_modeld.py
+index 6810c2f..89acffe 100755
+--- a/frogpilot/classic_modeld/classic_modeld.py
++++ b/frogpilot/classic_modeld/classic_modeld.py
+@@ -18,6 +18,7 @@ from openpilot.common.transformations.model import get_warp_matrix
+ from openpilot.system import sentry
+ from openpilot.selfdrive.car.car_helpers import get_demo_car_params
+ from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
++from openpilot.selfdrive.modeld.gps_desires import GPS_DESIRE_SERVICES, GpsDesires
+ from openpilot.frogpilot.classic_modeld.runners import ModelRunner, Runtime
+ from openpilot.frogpilot.classic_modeld.parse_model_outputs import Parser
+ from openpilot.frogpilot.classic_modeld.fill_model_msg import fill_model_msg, fill_pose_msg, PublishState
+@@ -173,7 +174,8 @@ def main(demo=False):
+ 
+   # messaging
+   pm = PubMaster(["modelV2", "cameraOdometry", "frogpilotModelV2"])
+-  sm = SubMaster(["deviceState", "carState", "roadCameraState", "liveCalibration", "driverMonitoringState", "navModel", "navInstruction", "carControl", "liveTracks", "liveDelay", "frogpilotPlan"])
++  sm = SubMaster(["deviceState", "carState", "roadCameraState", "liveCalibration", "driverMonitoringState", "navModel", "navInstruction", "carControl", "liveTracks", "liveDelay", "frogpilotPlan",
++                  *GPS_DESIRE_SERVICES])
+ 
+   publish_state = PublishState()
+   params = Params()
+@@ -202,6 +204,7 @@ def main(demo=False):
+   cloudlog.info("classic_modeld got CarParams: %s", CP.carName)
+ 
+   DH = DesireHelper()
++  gps_desires = GpsDesires()
+ 
+   while True:
+     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame
+@@ -237,6 +240,7 @@ def main(demo=False):
+       meta_extra = meta_main
+ 
+     sm.update(0)
++    gps_signal = gps_desires.update_from_sm(sm)
+     desire = DH.desire
+     is_rhd = sm["driverMonitoringState"].isRHD
+     frame_id = sm["roadCameraState"].frameId
+@@ -325,7 +329,7 @@ def main(demo=False):
+       l_lane_change_prob = desire_state[log.Desire.laneChangeLeft]
+       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
+       lane_change_prob = l_lane_change_prob + r_lane_change_prob
+-      DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, sm['frogpilotPlan'], frogpilot_toggles)
++      DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, sm['frogpilotPlan'], frogpilot_toggles, gps_signal=gps_signal)
+       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
+       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
+       frogpilot_modelv2_send.frogpilotModelV2.turnDirection = DH.turn_direction
+diff --git a/frogpilot/tinygrad_modeld/tinygrad_modeld.py b/frogpilot/tinygrad_modeld/tinygrad_modeld.py
+index 59b2585..69cbff9 100755
+--- a/frogpilot/tinygrad_modeld/tinygrad_modeld.py
++++ b/frogpilot/tinygrad_modeld/tinygrad_modeld.py
+@@ -24,6 +24,7 @@ from openpilot.common.transformations.camera import DEVICE_CAMERAS
+ from openpilot.common.transformations.model import get_warp_matrix
+ from openpilot.selfdrive.car.car_helpers import get_demo_car_params
+ from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
++from openpilot.selfdrive.modeld.gps_desires import GPS_DESIRE_SERVICES, GpsDesires
+ from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, smooth_value, get_curvature_from_plan
+ from openpilot.frogpilot.tinygrad_modeld.parse_model_outputs import Parser
+ from openpilot.frogpilot.tinygrad_modeld.fill_model_msg import fill_model_msg, fill_pose_msg, PublishState
+@@ -289,7 +290,8 @@ def main(demo=False):
+ 
+   # messaging
+   pm = PubMaster(["modelV2", "drivingModelData", "cameraOdometry", "frogpilotModelV2"])
+-  sm = SubMaster(["deviceState", "carState", "roadCameraState", "liveCalibration", "driverMonitoringState", "carControl", "liveDelay", "frogpilotPlan"])
++  sm = SubMaster(["deviceState", "carState", "roadCameraState", "liveCalibration", "driverMonitoringState", "carControl", "liveDelay", "frogpilotPlan",
++                  *GPS_DESIRE_SERVICES])
+ 
+   publish_state = PublishState()
+   params = Params()
+@@ -321,6 +323,7 @@ def main(demo=False):
+   prev_action = log.ModelDataV2.Action()
+ 
+   DH = DesireHelper()
++  gps_desires = GpsDesires()
+ 
+   while True:
+     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame
+@@ -356,6 +359,7 @@ def main(demo=False):
+       meta_extra = meta_main
+ 
+     sm.update(0)
++    gps_signal = gps_desires.update_from_sm(sm)
+     desire = DH.desire
+     is_rhd = sm["driverMonitoringState"].isRHD
+     frame_id = sm["roadCameraState"].frameId
+@@ -418,7 +422,7 @@ def main(demo=False):
+       l_lane_change_prob = desire_state[log.Desire.laneChangeLeft]
+       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
+       lane_change_prob = l_lane_change_prob + r_lane_change_prob
+-      DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, sm['frogpilotPlan'], frogpilot_toggles)
++      DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, sm['frogpilotPlan'], frogpilot_toggles, gps_signal=gps_signal)
+       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
+       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
+       frogpilot_modelv2_send.frogpilotModelV2.turnDirection = DH.turn_direction
+diff --git a/selfdrive/controls/lib/desire_helper.py b/selfdrive/controls/lib/desire_helper.py
+index 5048add..c60d816 100644
+--- a/selfdrive/controls/lib/desire_helper.py
++++ b/selfdrive/controls/lib/desire_helper.py
+@@ -9,6 +9,13 @@ TurnDirection = log.Desire
+ LANE_CHANGE_SPEED_MIN = 20 * CV.MPH_TO_MS
+ LANE_CHANGE_TIME_MAX = 10.
+ 
++# GPS desires: gps_signal comes from selfdrive/modeld/modeld.py and uses the log.Desire values
++# (0 = none, 1 = turnLeft, 2 = turnRight, 3 = laneChangeLeft, 4 = laneChangeRight).
++# A GPS lane change request acts like a blinker and is held for a while after the car leaves the GPS point,
++# so FrogPilot's lane change delay or a blind spot can clear first.
++GPS_LANE_CHANGE_HOLD_MIN = 8.0     # seconds
++GPS_LANE_CHANGE_HOLD_MARGIN = 2.0  # seconds added to FrogPilot's lane change delay when that is longer
++
+ DESIRES = {
+   LaneChangeDirection.none: {
+     LaneChangeState.off: log.Desire.none,
+@@ -36,6 +43,16 @@ TURN_DESIRES = {
+   TurnDirection.turnRight: log.Desire.turnRight,
+ }
+ 
++GPS_LANE_CHANGE_DIRECTIONS = {
++  log.Desire.laneChangeLeft: LaneChangeDirection.left,
++  log.Desire.laneChangeRight: LaneChangeDirection.right,
++}
++
++GPS_TURN_DIRECTIONS = {
++  log.Desire.turnLeft: TurnDirection.turnLeft,
++  log.Desire.turnRight: TurnDirection.turnRight,
++}
++
+ class DesireHelper:
+   def __init__(self):
+     self.lane_change_state = LaneChangeState.off
+@@ -50,15 +67,52 @@ class DesireHelper:
+     self.lane_change_completed = False
+ 
+     self.lane_change_wait_timer = 0
++    self.turn_direction = TurnDirection.none
++
++    # GPS desires
++    self.gps_hold_direction = LaneChangeDirection.none
++    self.gps_hold_timer = 0.0
++    self.gps_lane_change_suppressed = False
+ 
+-  def update(self, carstate, lateral_active, lane_change_prob, frogpilotPlan, frogpilot_toggles):
++  def end_gps_lane_change(self, gps_lane_change_raw):
++    # Drop any held GPS request. While the car is still at the GPS point, don't let it request again
++    self.gps_hold_direction = LaneChangeDirection.none
++    self.gps_hold_timer = 0.0
++    if gps_lane_change_raw != LaneChangeDirection.none:
++      self.gps_lane_change_suppressed = True
++
++  def update(self, carstate, lateral_active, lane_change_prob, frogpilotPlan, frogpilot_toggles, gps_signal=log.Desire.none):
+     v_ego = carstate.vEgo
+-    one_blinker = carstate.leftBlinker != carstate.rightBlinker
+     below_lane_change_speed = v_ego < frogpilot_toggles.minimum_lane_change_speed
+ 
++    # GPS lane change requests (signals 3 and 4)
++    gps_lane_change_raw = GPS_LANE_CHANGE_DIRECTIONS.get(gps_signal, LaneChangeDirection.none)
++    if gps_lane_change_raw == LaneChangeDirection.none:
++      self.gps_lane_change_suppressed = False
++    gps_lane_change = LaneChangeDirection.none if self.gps_lane_change_suppressed else gps_lane_change_raw
++
++    if self.gps_hold_direction != LaneChangeDirection.none:
++      if gps_lane_change == self.gps_hold_direction:
++        self.gps_hold_timer = 0.0
++      else:
++        self.gps_hold_timer += DT_MDL
++        if self.gps_hold_timer > max(GPS_LANE_CHANGE_HOLD_MIN, frogpilot_toggles.lane_change_delay + GPS_LANE_CHANGE_HOLD_MARGIN):
++          self.end_gps_lane_change(gps_lane_change_raw)
++
++    gps_left = LaneChangeDirection.left in (gps_lane_change, self.gps_hold_direction)
++    gps_right = LaneChangeDirection.right in (gps_lane_change, self.gps_hold_direction)
++    gps_active = gps_left or gps_right
++
++    # Physical blinkers combined with GPS requests. Only used for lane changes
++    left_blinker = carstate.leftBlinker or gps_left
++    right_blinker = carstate.rightBlinker or gps_right
++    one_blinker = left_blinker != right_blinker
++
+     if not lateral_active or self.lane_change_timer > LANE_CHANGE_TIME_MAX or not frogpilot_toggles.lane_changes:
+       self.lane_change_state = LaneChangeState.off
+       self.lane_change_direction = LaneChangeDirection.none
++      if gps_active:
++        self.end_gps_lane_change(gps_lane_change_raw)
+     else:
+       # LaneChangeState.off
+       if self.lane_change_state == LaneChangeState.off and one_blinker and not self.prev_one_blinker and not below_lane_change_speed:
+@@ -66,13 +120,18 @@ class DesireHelper:
+         self.lane_change_ll_prob = 1.0
+         self.lane_change_wait_timer = 0.0
+ 
++        # Hold a GPS request after the car leaves the GPS point, unless the driver is using a blinker
++        if gps_lane_change != LaneChangeDirection.none and not (carstate.leftBlinker or carstate.rightBlinker):
++          self.gps_hold_direction = gps_lane_change
++          self.gps_hold_timer = 0.0
++
+       # LaneChangeState.preLaneChange
+       elif self.lane_change_state == LaneChangeState.preLaneChange:
+         self.lane_change_wait_timer += DT_MDL
+ 
+         # Set lane change direction
+         self.lane_change_direction = LaneChangeDirection.left if \
+-          carstate.leftBlinker else LaneChangeDirection.right
++          left_blinker else LaneChangeDirection.right
+ 
+         torque_applied = carstate.steeringPressed and \
+                          ((carstate.steeringTorque > 0 and self.lane_change_direction == LaneChangeDirection.left) or
+@@ -81,7 +140,7 @@ class DesireHelper:
+         if torque_applied:
+           self.lane_change_wait_timer = frogpilot_toggles.lane_change_delay
+         else:
+-          desired_lane_width = frogpilotPlan.laneWidthLeft if carstate.leftBlinker else frogpilotPlan.laneWidthRight
++          desired_lane_width = frogpilotPlan.laneWidthLeft if left_blinker else frogpilotPlan.laneWidthRight
+           lane_available = desired_lane_width >= frogpilot_toggles.lane_detection_width or not frogpilot_toggles.lane_detection
+           torque_applied = lane_available and self.lane_change_wait_timer >= frogpilot_toggles.lane_change_delay and frogpilot_toggles.nudgeless
+ 
+@@ -91,10 +150,14 @@ class DesireHelper:
+         if not one_blinker or below_lane_change_speed or self.lane_change_completed:
+           self.lane_change_state = LaneChangeState.off
+           self.lane_change_direction = LaneChangeDirection.none
++          if gps_active:
++            self.end_gps_lane_change(gps_lane_change_raw)
+         elif torque_applied and not blindspot_detected:
+           self.lane_change_state = LaneChangeState.laneChangeStarting
+           self.lane_change_completed = frogpilot_toggles.one_lane_change
+           self.lane_change_wait_timer = 0.0
++          if gps_active:
++            self.end_gps_lane_change(gps_lane_change_raw)
+ 
+       # LaneChangeState.laneChangeStarting
+       elif self.lane_change_state == LaneChangeState.laneChangeStarting:
+@@ -125,7 +188,20 @@ class DesireHelper:
+     self.lane_change_completed &= one_blinker
+     self.prev_one_blinker = one_blinker
+ 
+-    if one_blinker and below_lane_change_speed and not carstate.standstill and frogpilot_toggles.use_turn_desires:
++    # GPS turns (signals 1 and 2) have their own checks, and a physical blinker the other way blocks them
++    gps_turn = GPS_TURN_DIRECTIONS.get(gps_signal, TurnDirection.none)
++    gps_turn_blocked = ((gps_turn == TurnDirection.turnLeft and carstate.rightBlinker) or
++                        (gps_turn == TurnDirection.turnRight and carstate.leftBlinker))
++    gps_turn_allowed = (gps_turn != TurnDirection.none and not gps_turn_blocked and lateral_active and
++                        below_lane_change_speed and not carstate.standstill)
++
++    # FrogPilot's own turn desires only use the physical blinkers, so a GPS lane change is never treated as a turn
++    one_physical_blinker = carstate.leftBlinker != carstate.rightBlinker
++
++    if gps_turn_allowed:
++      self.turn_direction = gps_turn
++      self.desire = TURN_DESIRES[self.turn_direction]
++    elif one_physical_blinker and below_lane_change_speed and not carstate.standstill and frogpilot_toggles.use_turn_desires:
+       self.turn_direction = TurnDirection.turnLeft if carstate.leftBlinker else TurnDirection.turnRight
+       self.desire = TURN_DESIRES[self.turn_direction]
+     else:
+diff --git a/selfdrive/modeld/modeld.py b/selfdrive/modeld/modeld.py
+index 585e784..5bae398 100755
+--- a/selfdrive/modeld/modeld.py
++++ b/selfdrive/modeld/modeld.py
+@@ -22,6 +22,7 @@ from openpilot.selfdrive.modeld.runners import ModelRunner, Runtime
+ from openpilot.selfdrive.modeld.parse_model_outputs import Parser
+ from openpilot.selfdrive.modeld.fill_model_msg import fill_model_msg, fill_pose_msg, PublishState
+ from openpilot.selfdrive.modeld.constants import ModelConstants
++from openpilot.selfdrive.modeld.gps_desires import GPS_DESIRE_SERVICES, GpsDesires
+ from openpilot.selfdrive.modeld.models.commonmodel_pyx import ModelFrame, CLContext
+ 
+ from openpilot.frogpilot.common.frogpilot_variables import METADATAS_PATH, MODELS_PATH, get_frogpilot_toggles
+@@ -179,7 +180,8 @@ def main(demo=False):
+ 
+   # messaging
+   pm = PubMaster(["modelV2", "drivingModelData", "cameraOdometry", "frogpilotModelV2"])
+-  sm = SubMaster(["deviceState", "carState", "roadCameraState", "liveCalibration", "driverMonitoringState", "carControl", "liveDelay", "frogpilotPlan"])
++  sm = SubMaster(["deviceState", "carState", "roadCameraState", "liveCalibration", "driverMonitoringState", "carControl", "liveDelay", "frogpilotPlan",
++                  *GPS_DESIRE_SERVICES])
+ 
+   publish_state = PublishState()
+   params = Params()
+@@ -206,6 +208,7 @@ def main(demo=False):
+   cloudlog.info("modeld got CarParams: %s", CP.carName)
+ 
+   DH = DesireHelper()
++  gps_desires = GpsDesires()
+ 
+   while True:
+     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame
+@@ -241,6 +244,7 @@ def main(demo=False):
+       meta_extra = meta_main
+ 
+     sm.update(0)
++    gps_signal = gps_desires.update_from_sm(sm)
+     desire = DH.desire
+     is_rhd = sm["driverMonitoringState"].isRHD
+     frame_id = sm["roadCameraState"].frameId
+@@ -299,7 +303,7 @@ def main(demo=False):
+       l_lane_change_prob = desire_state[log.Desire.laneChangeLeft]
+       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
+       lane_change_prob = l_lane_change_prob + r_lane_change_prob
+-      DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, sm['frogpilotPlan'], frogpilot_toggles)
++      DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, sm['frogpilotPlan'], frogpilot_toggles, gps_signal=gps_signal)
+       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
+       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
+       frogpilot_modelv2_send.frogpilotModelV2.turnDirection = DH.turn_direction

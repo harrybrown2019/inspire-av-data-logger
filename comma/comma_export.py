@@ -321,13 +321,39 @@ def probe(route):
 # ----------------------------------------------------------------------------- #
 # extraction
 # ----------------------------------------------------------------------------- #
+CLOCK_MIN_UNIX = 1735689600   # 2025-01-01: earlier system-clock readings are not real time
+
+
+def clock_offset(pairs):
+    """boot->unix offset from the comma's system clock (`clocks` messages), for routes without a GPS fix.
+
+    The comma has no working RTC: after a boot its clock reads 1970 or AGNOS's default (2023-11-21) until
+    NTP (or GPS) sets it, often partway through a route. Readings before CLOCK_MIN_UNIX are skipped and the
+    offset is the median of the readings after the last jump of more than 1 s (the clock after it was set).
+    The boot clock (logMonoTime) does not jump, so the offset fixes the whole route, the start included."""
+    offs = [u - mn / 1e9 for mn, u in pairs if u >= CLOCK_MIN_UNIX]
+    if not offs:
+        return None
+    last = 0
+    for i in range(1, len(offs)):
+        if abs(offs[i] - offs[i - 1]) > 1.0:
+            last = i
+    d = sorted(offs[last:])
+    return d[len(d) // 2]
+
+
 def apply_wall_clock(S):
-    """Fill every row's t_wall_unix from the GPS-derived boot->unix offset.
-    Shared with the live collector so both use the same time base."""
-    offset = None
+    """Fill every row's t_wall_unix from the GPS-derived boot->unix offset (or, with no GPS fix, from the
+    comma's system clock: clock_offset). Shared with the live collector so both use the same time base.
+    S.wall_source says which one was used."""
+    offset, S.wall_source = None, "none"
     if S.gps_pairs:
         d = sorted(u - mn / 1e9 for mn, u in S.gps_pairs)
-        offset = d[len(d) // 2]
+        offset, S.wall_source = d[len(d) // 2], "gps"
+    elif getattr(S, "clock_pairs", None):
+        offset = clock_offset(S.clock_pairs)
+        if offset is not None:
+            S.wall_source = "clocks"
 
     def wall(ns):
         return "" if offset is None else f"{int(ns) / 1e9 + offset:.3f}"
@@ -378,6 +404,7 @@ def make_streams(full=True):
     lat_rows, imu_rows, pose_rows, model_rows, lplan_rows, odo_rows, evt_rows = \
         [], [], [], [], [], [], []
     gps_pairs, gps_key_used, services = [], set(), set()
+    clock_pairs = []   # (logMonoTime, unix s) from `clocks`: the comma's system clock, used when no GPS fix
     seen_llk = False   # saw liveLocationKalman*, which outranks livePose
 
     # nearest-lookup arrays for the frame joins
@@ -394,6 +421,11 @@ def make_streams(full=True):
     def consume(m, w, mono, segnum=0):
         """Handle one cereal message. `w` is m.which(), `mono` its logMonoTime."""
         nonlocal seen_llk
+        if w == "clocks":
+            wt = _g(m.clocks, "wallTimeNanos", 0) or 0
+            if wt:
+                clock_pairs.append((mono, wt / 1e9))
+            return
         if w == "carState":
             cf = m.carState
             v = _num(_g(cf, "vEgo", 0.0))
@@ -682,7 +714,7 @@ def make_streams(full=True):
         dframe_rows=dframe_rows,
         lat_rows=lat_rows, imu_rows=imu_rows, pose_rows=pose_rows, model_rows=model_rows,
         lplan_rows=lplan_rows, odo_rows=odo_rows, evt_rows=evt_rows,
-        gps_pairs=gps_pairs, gps_key_used=gps_key_used, services=services,
+        gps_pairs=gps_pairs, gps_key_used=gps_key_used, services=services, clock_pairs=clock_pairs,
         cs_t=cs_t, cs_v=cs_v, cs_kph=cs_kph, cs_steer=cs_steer,
         gps_t=gps_t, gps_lat=gps_lat, gps_lon=gps_lon,
         cur=cur, slow=slow, enc=enc, enc_n=enc_n, enc_d=enc_d, c=c,
@@ -809,7 +841,10 @@ def extract(route, args):
         "mode": "minimal" if args.minimal else "full",
         "gps_message_used": sorted(gps_key_used) or ["none"],
         "wall_clock": (f"unix = boot_seconds + {offset:.3f} (median of {len(gps_pairs)} GPS fixes)"
-                       if offset is not None else "no GPS fix; t_wall_unix blank"),
+                       if S.wall_source == "gps" else
+                       f"unix = boot_seconds + {offset:.3f} (no GPS fix: from the comma system clock, "
+                       "clocks messages, after it was set; check it against the other data)"
+                       if S.wall_source == "clocks" else "no GPS fix and no valid system clock; t_wall_unix blank"),
         "logged_seconds": round(max(cs_sp, gps_sp, span(fr_t)), 1),
         "sample_rates_hz": rates,
         "counts": {"carState": len(cs_rows), "gps": len(gps_rows), "lateral": len(lat_rows),
@@ -859,7 +894,9 @@ def extract(route, args):
     print(f"  wide frames  : {len(frame_rows):6d}  ~{rates['wide_frames']} Hz")
     if args.narrow:
         print(f"  narrow frames: {len(nframe_rows):6d}")
-    if offset is None:
+    if S.wall_source == "clocks":
+        print("  NOTE: no GPS fix in this route -- lat/lon blank; t_wall_unix from the comma system clock")
+    elif offset is None:
         print("  NOTE: no GPS fix in this route -- lat/lon blank, t_wall_unix blank")
     if os.path.exists("/data/media/0"):
         print(f"\nfrom your Mac:  scp 'comma:{out_zip}' .")

@@ -14,3 +14,8 @@ ros_logs/
 *.csv
 *.zip
 *.log
+
+# Location / device details: kept on this PC, not on GitHub
+comma/frogpilot_mods/files/selfdrive/modeld/gps_desires.csv
+comma/frogpilot_mods/extras/navd_runtime/
+comma/comma3x-ssh.md

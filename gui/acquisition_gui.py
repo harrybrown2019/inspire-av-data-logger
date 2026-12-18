@@ -48,11 +48,41 @@ CODE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_ROOT = os.path.expanduser(os.environ.get("DRIVE_DATA", "~/data_acquisition/data"))
 DBW_DIR = os.path.expanduser(os.environ.get("DBW_DIR", "~/Downloads/PS5_Serial"))
 ROUTE_EXPORT = os.path.join(DBW_DIR, "export_route_csv.py")   # Create profile: bag -> route CSV
+MANUAL_PDF = os.path.join(CODE, "docs", "INSPIRE_AV_Data_Logger_Manual.pdf")   # "Manual" tab
 BEV_SH = os.path.expanduser(os.environ.get("BEV_SH", "~/data_acquisition/code/CamBEV/run_bev.sh"))
 SESSION = os.environ.get("DBW_SESSION", "dbw")
 PID_STATE = os.environ.get("SPEED_PID_STATE", "/tmp/speed_pid_state.json")   # written by speed_pid.py, 2 Hz
 BRIDGE_SOCK = os.environ.get("DBW_BRIDGE_SOCK", "/tmp/dbw_bridge.sock")        # dbw_gui_bridge.py (road_test.sh)
 BRIDGE_STATE = os.environ.get("DBW_BRIDGE_STATE", "/tmp/dbw_bridge_state.json")
+# Lateral control > GPS navigation routes: GPS desires CSVs for the comma 3X (comma/frogpilot_mods/README.md)
+COMMA_HOST = os.environ.get("COMMA_HOST", "comma")                 # ssh host (alias in ~/.ssh/config)
+GD_SCRIPT = os.path.join(CODE, "comma", "make_gps_desires.py")     # comma 20 Hz table -> GPS desires CSV
+GD_DEVICE_PATHS = ("/data/gps_desires.csv",                        # the comma uses the first that exists
+                   "/data/openpilot/selfdrive/modeld/gps_desires.csv",
+                   "/data/openpilot/selfdrive/modeld/2-24.csv")
+GD_DESTS = {"/data/gps_desires.csv  (used first, survives a reinstall)": GD_DEVICE_PATHS[0],
+            "/data/openpilot/selfdrive/modeld/gps_desires.csv": GD_DEVICE_PATHS[1]}
+GD_BACKUP_DIR = "/data/gps_desires_backup"                         # on the comma: replaced files go here
+
+
+def comma_ssh(cmd, timeout=20):
+    """Run a shell command on the comma -> (rc, output). rc 255 = ssh itself failed."""
+    try:
+        p = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", COMMA_HOST, cmd],
+                           capture_output=True, text=True, timeout=timeout)
+        return p.returncode, (p.stdout + p.stderr).strip()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 255, str(e)
+
+
+def gd_module():
+    """comma/make_gps_desires.py (check_csv, describe, default_out), imported when first needed."""
+    import importlib
+    import sys as _sys
+    d = os.path.dirname(GD_SCRIPT)
+    if d not in _sys.path:
+        _sys.path.insert(0, d)
+    return importlib.import_module("make_gps_desires")
 
 
 def bridge_send(cmd, timeout=5.0):
@@ -347,13 +377,12 @@ class App:
         self.MONO = pick_font("Ubuntu Mono", "DejaVu Sans Mono", "Noto Mono")
 
         self._build_header(root)
-        self._build_substrip(root)
         page = ctk.CTkFrame(root, fg_color="transparent")
-        page.pack(fill="both", expand=True, padx=18, pady=(12, 16))
+        page.pack(fill="both", expand=True, padx=18, pady=(8, 16))
         self.collect_page = page
         body = ctk.CTkFrame(page, fg_color="transparent")
         body.pack(fill="both", expand=True)
-        self.x11 = None           # X connection for View BEV (x11embed.py), opened when first needed
+        self.x11 = None           # X connection for the BEV view (x11embed.py), opened when first needed
         self.bev_win = None       # the BEV's OpenCV window while it is inside the GUI (Road test > BEV view)
         self.road_starting = 0    # time road_test.sh start was launched from the Road test tab
         self.bridge_seq = 0       # last gui-bridge event shown in the message log
@@ -420,13 +449,33 @@ class App:
                      font=self.font(20, True)).pack(anchor="w")
         ctk.CTkLabel(box, text="Nissan Leaf DBW  ·  BEV cameras  ·  ROS  ·  comma  ·  LeafSpy",
                      text_color="#94a3b8", font=self.font(11)).pack(anchor="w")
-        self.tabs = ctk.CTkSegmentedButton(h, values=["Collect data", "View data"], font=self.font(14, True),
-                                           height=42, corner_radius=12, fg_color="#1e293b",
-                                           unselected_color="#1e293b", unselected_hover_color="#334155",
-                                           selected_color="#2563eb", selected_hover_color="#1d4ed8",
-                                           text_color="white", command=self.show_tab)
-        self.tabs.set("Collect data")
-        self.tabs.pack(side="left", padx=(36, 0))
+        # Main tabs: three separate buttons with space between them. The Collect data sub-tabs
+        # (Data control / Road test) sit right after Collect data, joined to it by a blue line, and are
+        # hidden on View data. Manual is not a page (it opens the PDF), so it is never shown selected.
+        tab_blue = "#2563eb"
+        bar = ctk.CTkFrame(h, fg_color="transparent")
+        bar.pack(side="left", padx=(36, 0))
+        self.tab_btns = {}
+        for name in ("Collect data", "View data", "Manual"):
+            b = ctk.CTkButton(bar, text=name, font=self.font(14, True), height=42, width=120, corner_radius=12,
+                              fg_color="#1e293b", hover_color="#334155", text_color="white",
+                              command=lambda n=name: self.show_tab(n))
+            b.pack(side="left", padx=(0 if name == "Collect data" else 18, 0))
+            self.tab_btns[name] = b
+            if name == "Collect data":
+                self.subwrap = ctk.CTkFrame(bar, fg_color="transparent")
+                self.subwrap.pack(side="left")
+                ctk.CTkFrame(self.subwrap, fg_color=tab_blue, corner_radius=0, width=14, height=3).pack(side="left")
+                self.subtab_names = {"controls": "Data control", "road": "Road test"}
+                self.subtabs = ctk.CTkSegmentedButton(
+                    self.subwrap, values=list(self.subtab_names.values()), font=self.font(13, True), height=34,
+                    corner_radius=10, fg_color=tab_blue, unselected_color="#1e293b",
+                    unselected_hover_color="#334155", selected_color=tab_blue, selected_hover_color="#1d4ed8",
+                    text_color="white",
+                    command=lambda v: self.show_subtab(next(k for k, n in self.subtab_names.items() if n == v)))
+                self.subtabs.pack(side="left")
+        self.cur_tab = "Collect data"
+        self.mark_tab("Collect data")
         self.theme_switch = ctk.CTkSwitch(h, text="Dark", font=self.font(12), text_color="#cbd5e1",
                                           command=self.toggle_theme, progress_color="#3b82f6")
         self.theme_switch.select()
@@ -434,39 +483,11 @@ class App:
         self.clock = ctk.CTkLabel(h, text="", text_color="#cbd5e1", font=self.font(14))
         self.clock.pack(side="right", padx=18)
 
-    def _build_substrip(self, root):
-        """Band under the header holding the Collect data sub-tabs. They sit right under the
-        "Collect data" tab, joined to it by a blue elbow line, and the band is hidden on View data."""
-        band = ctk.CTkFrame(root, fg_color=("#1e293b", "#0f172a"), corner_radius=0, height=54)
-        band.pack(fill="x")
-        band.pack_propagate(False)
-        self.substrip = band
-        tab_blue = "#2563eb"                     # same blue as the selected header tab
-        self.sub_elbow_v = ctk.CTkFrame(band, fg_color=tab_blue, corner_radius=0, width=3, height=29)
-        self.sub_elbow_h = ctk.CTkFrame(band, fg_color=tab_blue, corner_radius=0, width=16, height=3)
-        self.subtab_names = {"controls": "Data control", "road": "Road test",
-}
-        self.subtabs = ctk.CTkSegmentedButton(
-            band, values=list(self.subtab_names.values()), font=self.font(13, True), height=36, corner_radius=10,
-            fg_color="#1e293b", unselected_color=("#334155", "#1e293b"), unselected_hover_color="#475569",
-            selected_color=tab_blue, selected_hover_color="#1d4ed8", text_color="white",
-            command=lambda v: self.show_subtab(next(k for k, n in self.subtab_names.items() if n == v)))
-        self.header.bind("<Configure>", lambda e: self._place_substrip(), add="+")
-        self.root.after(150, self._place_substrip)
-
-    def _place_substrip(self):
-        """Line the sub-tabs up under the "Collect data" tab (its x depends on the logo and title)."""
-        try:
-            x = self.tabs.winfo_rootx() - self.header.winfo_rootx()
-        except tk.TclError:
-            return
-        if x <= 0:                               # not laid out yet
-            self.root.after(150, self._place_substrip)
-            return
-        ex = x + 18                              # elbow starts under the left part of "Collect data"
-        self.sub_elbow_v.place(x=ex, y=0)
-        self.sub_elbow_h.place(x=ex, y=26)
-        self.subtabs.place(x=ex + 16, y=27, anchor="w")
+    def mark_tab(self, name):
+        """Show which main tab is open (blue) in the header."""
+        for n, b in self.tab_btns.items():
+            b.configure(fg_color="#2563eb" if n == name else "#1e293b",
+                        hover_color="#1d4ed8" if n == name else "#334155")
 
     def toggle_theme(self):
         ctk.set_appearance_mode("dark" if self.theme_switch.get() else "light")
@@ -645,7 +666,14 @@ class App:
         """Switch the window between the Collect data page and the data viewer.
 
         The viewer (and matplotlib) is loaded the first time its tab is opened. When the run picked
-        on the Collect data page has changed since then, the viewer switches to it."""
+        on the Collect data page has changed since then, the viewer switches to it.
+        "Manual" is not a page: it opens the user manual PDF in the PDF viewer and keeps the page."""
+        if name == "Manual":
+            self.mark_tab(self.cur_tab)
+            self.open_manual()
+            return
+        self.cur_tab = name
+        self.mark_tab(name)
         if name == "View data":
             run = self.run_var.get() or None
             if self.viewer is None:
@@ -654,7 +682,8 @@ class App:
                     _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
                     import data_viewer
                 except ImportError as e:
-                    self.tabs.set("Collect data")
+                    self.mark_tab("Collect data")
+                    self.cur_tab = "Collect data"
                     messagebox.showerror("Data viewer", f"cannot load the viewer ({e}). Install its packages:\n"
                                          "~/data_acquisition/code/gui/.venv/bin/pip install matplotlib pandas")
                     return
@@ -663,15 +692,27 @@ class App:
                 self.viewer.set_runs(run)
             self.viewer_run = run
             self.collect_page.pack_forget()
-            self.substrip.pack_forget()
+            self.subwrap.pack_forget()
             self.viewer.pack(fill="both", expand=True)
         else:
             if self.viewer is not None:
                 self.viewer.stop_play()
                 self.viewer.pack_forget()
-            self.substrip.pack(fill="x", after=self.header)
-            self.collect_page.pack(fill="both", expand=True, padx=18, pady=(12, 16))
-            self.root.after(50, self._place_substrip)
+            self.subwrap.pack(side="left", after=self.tab_btns["Collect data"])
+            self.collect_page.pack(fill="both", expand=True, padx=18, pady=(8, 16))
+
+    def open_manual(self):
+        if not os.path.isfile(MANUAL_PDF):
+            messagebox.showerror("Manual", f"The manual is missing:\n{MANUAL_PDF}\n\n"
+                                 "Rebuild it with docs/manual_src (see its README.md).")
+            return
+        try:
+            subprocess.Popen(["xdg-open", MANUAL_PDF], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError as e:
+            messagebox.showerror("Manual", f"Cannot open the manual ({e}):\n{MANUAL_PDF}")
+            return
+        self.say(f"opening the manual: {MANUAL_PDF}")
 
     def open_run_folder(self):
         path = self.run_path()
@@ -842,6 +883,10 @@ class App:
         box = ctk.CTkFrame(pg, fg_color=C["tile"], corner_radius=12, border_width=1, border_color=C["border"])
         box.pack(fill="x", padx=16, pady=(0, 10))
         self.block_title(box, "DBW control")
+        # DBW control = Longitudinal control (speed: engage, PID / manual pedals, settings)
+        #             + Lateral control (GPS navigation routes for the comma 3X)
+        dbw_box = box
+        box = self.sub_block(dbw_box, "Longitudinal control")
         seg_kw = dict(font=self.font(13, True), height=34, corner_radius=10, fg_color=C["soft"],
                       unselected_color=C["soft"], unselected_hover_color=C["soft_hi"],
                       selected_color=("#bfdbfe", "#2563eb"), selected_hover_color=("#93c5fd", "#1d4ed8"),
@@ -860,10 +905,16 @@ class App:
         # ROS bag recording: into <run>/ros/ of the run picked on the Data control page.
         # Its own block, above the DBW control block: start the bag first, then engage.
         recbox = ctk.CTkFrame(pg, fg_color=C["tile"], corner_radius=12, border_width=1, border_color=C["border"])
-        recbox.pack(fill="x", padx=16, pady=(0, 10), before=box)
+        recbox.pack(fill="x", padx=16, pady=(0, 10), before=dbw_box)
         self.block_title(recbox, "ROS bag recording")
         rec = ctk.CTkFrame(recbox, fg_color="transparent")
         rec.pack(fill="x", padx=14, pady=(4, 10))
+        # comma clock sync, left of Record: the comma has no working RTC, so after a boot its clock is wrong
+        # until NTP sets it; start the bag when this is green, or the comma data won't line up with the bag
+        self.cclock_status = self.pill(rec, width=330)
+        self.cclock_status.pack(side="left", padx=(0, 12))
+        self.set_pill(self.cclock_status, "idle", "comma clock: checking…")
+        self.cclock_job, self.cclock_next, self.cclock_res = None, 0.0, None
         self.button(rec, "●  Record", self.start_recording, "danger", width=120, height=34).pack(side="left", padx=(0, 6))
         self.button(rec, "■  Stop", self.stop_recording, width=100, height=34).pack(side="left")
         self.road_rec_status = self.pill(rec, width=420)
@@ -948,6 +999,389 @@ class App:
             self.settings[cmd] = [key, var, None]
         self.button(self.set_row, "Apply settings", self.apply_settings, "primary", width=130,
                     height=34).pack(side="left", padx=(12, 0))
+        self._build_lateral(dbw_box, seg_kw, ent_kw)
+
+    def sub_block(self, parent, text):
+        """A titled block inside a block (DBW control > Longitudinal / Lateral control)."""
+        f = ctk.CTkFrame(parent, fg_color=C["card"], corner_radius=10, border_width=1, border_color=C["border"])
+        f.pack(fill="x", padx=14, pady=(2, 10))
+        ctk.CTkLabel(f, text=text, text_color=C["accent"], font=self.font(13, True),
+                     anchor="w").pack(fill="x", padx=14, pady=(6, 0))
+        return f
+
+    # ---- Lateral control: GPS navigation routes (GPS desires CSVs) for the comma 3X.
+    # The comma's FrogPilot has our GPS-desires change (comma/frogpilot_mods/README.md): within 5 m of a
+    # point in the CSV it asks the driving model to turn (1 left, 2 right) or change lanes (3, 4).
+    GD_TABS = {"load": "Load GPS navigation route", "create": "Create new GPS navigation route"}
+
+    def _build_lateral(self, parent, seg_kw, ent_kw):
+        lat = self.sub_block(parent, "Lateral control")
+        self.gd_seg = ctk.CTkSegmentedButton(
+            lat, values=list(self.GD_TABS.values()), **seg_kw,
+            command=lambda v: self.show_gd_tab(next(k for k, n in self.GD_TABS.items() if n == v)))
+        self.gd_seg.pack(anchor="w", padx=14, pady=(4, 6))
+        self.gd_pages = {}
+
+        # Load: pick a CSV on this PC and copy it to the comma over ssh
+        pg = ctk.CTkFrame(lat, fg_color="transparent")
+        self.gd_pages["load"] = pg
+        r = ctk.CTkFrame(pg, fg_color="transparent")
+        r.pack(fill="x")
+        self.lbl(r, "GPS desire CSV", muted=True).pack(side="left", padx=(0, 6))
+        self.gd_path_var = tk.StringVar(value=self.newest_gd_csv())
+        ctk.CTkEntry(r, textvariable=self.gd_path_var, width=420, **ent_kw).pack(side="left", fill="x", expand=True)
+        self.button(r, "Browse…", self.gd_browse, width=90, height=34).pack(side="left", padx=(6, 10))
+        self.lbl(r, "copy to", muted=True).pack(side="left", padx=(0, 6))
+        self.gd_dest_var = tk.StringVar(value=next(iter(GD_DESTS)))
+        ctk.CTkOptionMenu(r, variable=self.gd_dest_var, values=list(GD_DESTS), width=400, height=34,
+                          corner_radius=8, fg_color=C["soft"], button_color=C["soft"],
+                          button_hover_color=C["soft_hi"], text_color=C["text"], font=self.font(12),
+                          dropdown_font=self.font(12)).pack(side="left")
+        self.gd_copy_btn = self.button(r, "⇪  Copy to comma", self.gd_copy, "primary", width=160, height=34)
+        self.gd_copy_btn.pack(side="left", padx=(10, 4))
+        self.gd_check_btn = self.button(r, "Check comma", self.gd_check, width=120, height=34)
+        self.gd_check_btn.pack(side="left")
+        info = ctk.CTkFrame(pg, fg_color="transparent")     # one line, like the Create tab
+        info.pack(fill="x", pady=(4, 0))
+        self.gd_file_info = self.lbl(info, "", muted=True, size=12)
+        self.gd_file_info.pack(side="left")
+        self.gd_comma_info = self.lbl(info, f"comma ({COMMA_HOST}): not checked yet -- press Check comma",
+                                      muted=True, size=12)
+        self.gd_comma_info.pack(side="right")
+        self.gd_path_var.trace_add("write", lambda *_: self.gd_show_file())
+        self.gd_show_file()
+
+        # Create: a GPS desire CSV from a comma 20 Hz table (make_gps_desires.py)
+        pg = ctk.CTkFrame(lat, fg_color="transparent")
+        self.gd_pages["create"] = pg
+        r = ctk.CTkFrame(pg, fg_color="transparent")
+        r.pack(fill="x")
+        self.lbl(r, "comma 20 Hz table", muted=True).pack(side="left", padx=(0, 6))
+        tables = self.recent_20hz(1)
+        self.gd_src_var = tk.StringVar(value=tables[0][0] if tables else "")
+        ctk.CTkEntry(r, textvariable=self.gd_src_var, width=420, **ent_kw).pack(side="left", fill="x", expand=True)
+        self.gd_recent_btn = self.button(r, "Recent  ▾", self.gd_recent_menu, width=100, height=34)
+        self.gd_recent_btn.pack(side="left", padx=(6, 4))
+        self.button(r, "Browse…", self.gd_browse_src, width=90, height=34).pack(side="left", padx=(0, 10))
+        self.gd_params = {}
+        for flag, label, default, w in (("--window", "window s", "10", 50), ("--min-angle", "min turn °", "40", 50),
+                                        ("--rate-thresh", "yaw rate rad/s", "0.12", 56)):
+            self.lbl(r, label, muted=True, size=12).pack(side="left", padx=(8, 4))
+            var = tk.StringVar(value=default)
+            ctk.CTkEntry(r, textvariable=var, width=w, **ent_kw).pack(side="left")
+            self.gd_params[flag] = var
+        self.gd_create_btn = self.button(r, "▶  Create route", self.gd_create, "primary", width=150, height=34)
+        self.gd_create_btn.pack(side="left", padx=(12, 4))
+        self.button(r, "Show plots", lambda: self.gd_show_plots(), width=110, height=34).pack(side="left")
+        self.gd_create_info = self.lbl(pg, "Finds the turns from the fused yaw rate (as extract_turns.py) and "
+                                       "writes the GPS points of a window around each turn, signal 1 = left, "
+                                       "2 = right, and plots the result.  Output: <run>/gps_routes/gps_desires_<route>.csv",
+                                       muted=True, size=12)
+        self.gd_create_info.pack(anchor="w", pady=(4, 0))
+        self.gd_job = None   # (Popen, output csv) while a route is being made
+        self.gd_tab = None
+        self.show_gd_tab("load")
+
+    def show_gd_tab(self, key):
+        self.gd_seg.set(self.GD_TABS[key])
+        if key == self.gd_tab:
+            return
+        if self.gd_tab:
+            self.gd_pages[self.gd_tab].pack_forget()
+        self.gd_pages[key].pack(fill="x", padx=14, pady=(0, 10))
+        self.gd_tab = key
+
+    @staticmethod
+    def newest_gd_csv():
+        files = glob.glob(os.path.join(DATA_ROOT, "*", "gps_routes", "*.csv"))
+        return max(files, key=os.path.getmtime) if files else ""
+
+    @staticmethod
+    def recent_20hz(n=15):
+        """Newest comma 20 Hz tables in the run folders and ~/comma_data -> [(path, mtime)]."""
+        files = set(glob.glob(os.path.join(DATA_ROOT, "*", "comma", "**", "comma_data_20hz_*.csv"), recursive=True))
+        files |= set(glob.glob(os.path.join(HOME, "comma_data", "**", "comma_data_20hz_*.csv"), recursive=True))
+        out = sorted(((f, os.path.getmtime(f)) for f in files), key=lambda x: x[1], reverse=True)
+        return out[:n]
+
+    def gd_show_file(self):
+        path = os.path.expanduser(self.gd_path_var.get().strip())
+        if not path:
+            self.gd_file_info.configure(text="pick a GPS desire CSV (latitude,longitude,signal) or make one in "
+                                             "the Create tab")
+            return
+        if not os.path.isfile(path):
+            self.gd_file_info.configure(text="file not found")
+            return
+        try:
+            m = gd_module()
+            text = "file OK: " + m.describe(m.check_csv(path))
+        except Exception as e:  # ValueError from check_csv, or the module failed to load
+            text = f"the comma would reject this file: {e}"
+        when = datetime.datetime.fromtimestamp(os.path.getmtime(path))
+        self.gd_file_info.configure(text=f"{text}   ·   changed {when:%Y-%m-%d %H:%M}")
+
+    def gd_browse(self):
+        run = self.run_path(need=False)
+        start = os.path.join(run, "gps_routes") if run and os.path.isdir(os.path.join(run, "gps_routes")) else DATA_ROOT
+        path = filedialog.askopenfilename(title="GPS desire CSV (latitude, longitude, signal)", initialdir=start,
+                                          filetypes=[("GPS desire CSV", "*.csv")])
+        if path:
+            self.gd_path_var.set(path)
+
+    def gd_copy(self):
+        """Copy the picked CSV to the comma: check it like the comma does, keep a copy of the file it
+        replaces, upload under a temporary name and rename (the comma re-reads the file every 5 s, so it
+        never sees half a file), then compare checksums."""
+        import hashlib
+        import shlex
+        path = os.path.expanduser(self.gd_path_var.get().strip())
+        dest = GD_DESTS[self.gd_dest_var.get()]
+        if not os.path.isfile(path):
+            messagebox.showwarning("Load GPS navigation route", "Pick an existing GPS desire CSV first.")
+            return
+        try:
+            m = gd_module()
+            counts = m.check_csv(path)
+        except Exception as e:
+            messagebox.showerror("Load GPS navigation route", f"The comma would reject this file:\n{e}")
+            return
+        if not counts:
+            messagebox.showerror("Load GPS navigation route", "This file has no turn or lane change points "
+                                 "(every signal is 0); the comma would turn GPS desires off.")
+            return
+        if not messagebox.askyesno(
+                "Load GPS navigation route",
+                f"Copy\n{path}\n({m.describe(counts)})\n\nto the comma ({COMMA_HOST}) as\n{dest} ?\n\n"
+                "The comma starts using it within 5 seconds, also while driving.", default="no"):
+            return
+        with open(path, "rb") as f:
+            local_sha = hashlib.sha256(f.read()).hexdigest()
+        self.gd_copy_btn.configure(state="disabled", text="Copying…")
+        self.msg(f"gps route: copying {os.path.basename(path)} to {COMMA_HOST}:{dest}", "gui")
+        q = shlex.quote(dest)
+
+        def work():
+            rc, out = comma_ssh(
+                f"test -f /data/openpilot/selfdrive/modeld/gps_desires.py || echo NO_GPS_DESIRES_CODE; "
+                f"if [ -f {q} ]; then mkdir -p {GD_BACKUP_DIR} && "
+                f"b={GD_BACKUP_DIR}/$(basename {q} .csv)_$(date +%Y%m%d-%H%M%S).csv && cp -p {q} \"$b\" && "
+                f"echo \"BACKUP $b\"; fi")
+            if rc == 0:
+                try:
+                    p = subprocess.run(["scp", "-q", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", path,
+                                        f"{COMMA_HOST}:{dest}.tmp"], capture_output=True, text=True, timeout=60)
+                    rc, err = p.returncode, (p.stdout + p.stderr).strip()
+                except (OSError, subprocess.TimeoutExpired) as e:
+                    rc, err = 1, str(e)
+                if rc == 0:
+                    rc2, sha = comma_ssh(f"mv -f {q}.tmp {q} && sha256sum {q}")
+                    ok = rc2 == 0 and sha.split()[:1] == [local_sha]
+                    result = ("ok" if ok else "fail", out, sha if not ok else "")
+                else:
+                    result = ("fail", out, f"scp failed: {err}")
+            else:
+                result = ("fail", "", f"cannot reach the comma over ssh ({COMMA_HOST}): {out}")
+            self.root.after(0, lambda: self.gd_copy_done(path, dest, *result))
+        threading.Thread(target=work, daemon=True).start()
+
+    def gd_copy_done(self, path, dest, status, out, err):
+        self.gd_copy_btn.configure(state="normal", text="⇪  Copy to comma")
+        for line in out.splitlines():
+            if line.startswith("BACKUP "):
+                self.msg(f"gps route: the old file was kept on the comma as {line[7:]}", "gui")
+        if status != "ok":
+            self.msg(f"gps route: copy FAILED: {err or 'checksum mismatch'}", "err")
+            messagebox.showerror("Load GPS navigation route", f"Copy failed:\n{err or 'checksum mismatch'}")
+            return
+        self.msg(f"gps route: {os.path.basename(path)} is on the comma as {dest} (checksum OK)", "good")
+        if "NO_GPS_DESIRES_CODE" in out:
+            self.msg("gps route: WARNING: the comma has no gps_desires.py, so it won't use the file "
+                     "(reinstall the change: comma/frogpilot_mods/README.md)", "warn")
+        self.gd_check()
+
+    def gd_check(self):
+        """Which GPS desire file the comma uses (the first of GD_DEVICE_PATHS that exists)."""
+        self.gd_check_btn.configure(state="disabled")
+        self.gd_comma_info.configure(text=f"comma ({COMMA_HOST}): checking…")
+        cmd = ("for f in " + " ".join(GD_DEVICE_PATHS) + "; do [ -f $f ] && echo \"FILE $f $(stat -c %Y $f) "
+               "$(awk -F, 'NR>1 && $3+0!=0' $f | wc -l)\"; done; "
+               "test -f /data/openpilot/selfdrive/modeld/gps_desires.py && echo CODE_OK; true")
+
+        def work():
+            rc, out = comma_ssh(cmd)
+            self.root.after(0, lambda: self.gd_check_done(rc, out))
+        threading.Thread(target=work, daemon=True).start()
+
+    def gd_check_done(self, rc, out):
+        self.gd_check_btn.configure(state="normal")
+        if rc != 0:
+            text = f"comma ({COMMA_HOST}): not reachable over ssh -- {out.splitlines()[-1] if out else 'no reply'}"
+            self.gd_comma_info.configure(text=text)
+            self.msg("gps route: " + text, "err")
+            return
+        files = [ln.split() for ln in out.splitlines() if ln.startswith("FILE ")]
+        if "CODE_OK" not in out:
+            text = "comma: GPS desires code not installed (comma/frogpilot_mods/README.md), files are not used"
+        elif not files:
+            text = "comma: no GPS desire file, GPS desires are off"
+        else:
+            _, f, mtime, n = files[0]
+            when = datetime.datetime.fromtimestamp(int(mtime))
+            text = f"comma uses {f}  ({n} points, changed {when:%Y-%m-%d %H:%M})"
+            if len(files) > 1:
+                text += "   ·   not used: " + ", ".join(x[1] for x in files[1:])
+        self.gd_comma_info.configure(text=text)
+        self.msg("gps route: " + text, "gui")
+
+    def gd_browse_src(self):
+        run = self.run_path(need=False)
+        start = os.path.join(run, "comma") if run and os.path.isdir(os.path.join(run, "comma")) else DATA_ROOT
+        path = filedialog.askopenfilename(title="comma 20 Hz table (comma_data_20hz_*.csv)", initialdir=start,
+                                          filetypes=[("comma 20 Hz table", "comma_data_20hz_*.csv"), ("CSV", "*.csv")])
+        if path:
+            self.gd_src_var.set(path)
+
+    def gd_recent_menu(self):
+        menu = tk.Menu(self.root, tearoff=0, bg="#1e293b", fg="#e2e8f0", activebackground="#2563eb",
+                       activeforeground="white", disabledforeground="#94a3b8", bd=0, relief="flat",
+                       font=("DejaVu Sans Mono", 11))
+        menu.add_command(label="comma 20 Hz tables, newest first:", state="disabled")
+        menu.add_separator()
+        tables = self.recent_20hz()
+        for path, mtime in tables:
+            rel = os.path.relpath(path, DATA_ROOT)
+            where = rel.split(os.sep)[0] if not rel.startswith("..") else "~/comma_data"
+            m = re.match(r"comma_data_20hz_(?:[0-9a-fA-F]{16}_)?(.+)\.csv$", os.path.basename(path))
+            made = "  ✓ route made" if os.path.isfile(gd_module().default_out(path)) else ""
+            menu.add_command(label=f"{datetime.datetime.fromtimestamp(mtime):%a %d %b %H:%M}   "
+                                   f"{(m.group(1) if m else os.path.basename(path)):<26}   {where}{made}",
+                             command=lambda p=path: self.gd_src_var.set(p))
+        if not tables:
+            menu.add_command(label="(no comma 20 Hz tables found -- Process the comma data first)", state="disabled")
+        b = self.gd_recent_btn
+        menu.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height() + 2)
+
+    def gd_create(self):
+        import sys as _sys
+        if self.gd_job:
+            return
+        src = os.path.expanduser(self.gd_src_var.get().strip())
+        if not os.path.isfile(src):
+            messagebox.showwarning("Create new GPS navigation route", "Pick an existing comma 20 Hz table first.")
+            return
+        args = []
+        for flag, var in self.gd_params.items():
+            try:
+                v = float(var.get())
+            except ValueError:
+                messagebox.showerror("Create new GPS navigation route", f"{flag[2:]}: not a number")
+                return
+            if v <= 0:
+                messagebox.showerror("Create new GPS navigation route", f"{flag[2:]} must be more than 0")
+                return
+            args += [flag, var.get().strip()]
+        out = gd_module().default_out(src)
+        if os.path.isfile(out) and not messagebox.askyesno(
+                "Create new GPS navigation route", f"{out}\nexists. Replace it?", default="no"):
+            return
+        cmd = [_sys.executable, GD_SCRIPT, src, "--out", out, "--plot"] + args
+        try:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                    start_new_session=True)
+        except OSError as e:
+            messagebox.showerror("Create new GPS navigation route", str(e))
+            return
+        self.gd_job = (proc, out)
+        self.gd_create_btn.configure(state="disabled", text="Creating…")
+        self.msg(f"gps route: finding turns in {os.path.basename(src)}", "gui")
+        self.root.after(300, self.gd_create_poll)
+
+    GD_PLOTS = (("Overview", "_overview.png",
+                 "Good result: every real turn is shaded and nothing else is; blue (left) where the steering angle "
+                 "is +, orange (right) where it is -; the dashed 5 m circles (where the comma triggers) sit on the "
+                 "turns. A turn the eye sees but that is not shaded was missed (lower min turn / yaw rate)."),
+                ("Per turn", "_turns.png",
+                 "Each window should start before the wheel turns and end after it straightens, and the track "
+                 "should be a clean curve: jumps or straight jagged lines mean poor GPS there, so the comma may "
+                 "trigger in the wrong place. Bottom row: all turns on one entry heading."))
+
+    def gd_show_plots(self, csv_path=None):
+        """The quality plots of a GPS desire CSV (made by Create route, next to the CSV) in a window."""
+        csv_path = csv_path or os.path.expanduser(self.gd_path_var.get().strip())
+        base = os.path.splitext(csv_path)[0]
+        pages = [(n, base + suf, hint) for n, suf, hint in self.GD_PLOTS if os.path.isfile(base + suf)]
+        if not pages:
+            messagebox.showinfo("GPS navigation route plots",
+                                f"No plots for\n{csv_path or '(no file picked)'}\n\n"
+                                "Create route makes them, next to the CSV it writes.")
+            return
+        try:
+            from PIL import Image
+        except ImportError as e:
+            messagebox.showerror("GPS navigation route plots", f"cannot show images ({e})")
+            return
+        win = ctk.CTkToplevel(self.root)
+        win.title(f"GPS navigation route: {os.path.basename(csv_path)}")
+        win.configure(fg_color=C["bg"])
+        sw, shh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        win.geometry(f"{int(sw * 0.86)}x{int(shh * 0.86)}+{int(sw * 0.07)}+{int(shh * 0.05)}")
+        bar = ctk.CTkFrame(win, fg_color="transparent")
+        bar.pack(fill="x", padx=14, pady=(12, 4))
+        seg = ctk.CTkSegmentedButton(bar, values=[n for n, _, _ in pages], font=self.font(13, True), height=34,
+                                     corner_radius=10, fg_color=C["soft"], unselected_color=C["soft"],
+                                     unselected_hover_color=C["soft_hi"], selected_color=("#bfdbfe", "#2563eb"),
+                                     selected_hover_color=("#93c5fd", "#1d4ed8"), text_color=C["text"])
+        seg.pack(side="left")
+        self.button(bar, "Close", win.destroy, width=90, height=34).pack(side="right")
+        self.button(bar, "Open folder", lambda: subprocess.Popen(
+            ["xdg-open", os.path.dirname(csv_path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True), width=110, height=34).pack(side="right", padx=6)
+        hint = ctk.CTkLabel(win, text="", text_color=C["muted"], font=self.font(12), anchor="w", justify="left")
+        hint.pack(fill="x", padx=16, pady=(0, 4))
+        body = ctk.CTkScrollableFrame(win, fg_color=C["card"], corner_radius=12)
+        body.pack(fill="both", expand=True, padx=14, pady=(0, 14))
+        img_lbl = ctk.CTkLabel(body, text="")
+        img_lbl.pack(pady=6)
+        cache = {}
+
+        def show(name):
+            path, text = next((p, h) for n, p, h in pages if n == name)
+            seg.set(name)
+            hint.configure(text=text, wraplength=max(win.winfo_width() - 40, 400))
+            img = Image.open(path)
+            w = max(min(body.winfo_width() - 40, img.width * 2), 400)
+            if name == "Overview":       # fit the whole figure in the window
+                w = min(w, int((win.winfo_height() - 150) * img.width / img.height))
+            if (name, w) not in cache:
+                cache[(name, w)] = ctk.CTkImage(img, size=(w, round(img.height * w / img.width)))
+            img_lbl.configure(image=cache[(name, w)])
+        seg.configure(command=show)
+        win.after(250, lambda: (show(pages[0][0]), win.lift(), win.focus_force()))
+        self.msg(f"gps route: plots of {os.path.basename(csv_path)}: " + ", ".join(p for _, p, _ in pages), "gui")
+
+    def gd_create_poll(self):
+        proc, out = self.gd_job
+        if proc.poll() is None:
+            self.root.after(300, self.gd_create_poll)
+            return
+        self.gd_job = None
+        self.gd_create_btn.configure(state="normal", text="▶  Create route")
+        text = (proc.stdout.read() or "").strip()
+        for line in text.splitlines():
+            if line.strip() and not line.startswith(("(the comma", "plot: ")):
+                self.msg("gps route:   " + line.strip(), "err" if line.startswith(("ERROR", "Traceback")) else None)
+        if proc.returncode == 0 and os.path.isfile(out):
+            m = re.search(r"wrote .*?: (.*)$", text, re.M)
+            self.gd_create_info.configure(text=f"made {out}: {m.group(1) if m else ''}  ·  set in the Load tab")
+            self.gd_path_var.set(out)
+            self.show_gd_tab("load")
+            self.msg("gps route: route made; Load GPS navigation route > Copy to comma sends it to the comma", "good")
+            self.gd_show_plots(out)
+        else:
+            last = text.splitlines()[-1] if text else f"exit code {proc.returncode}"
+            self.gd_create_info.configure(text=f"FAILED: {last}")
+            messagebox.showerror("Create new GPS navigation route", f"Could not make a route:\n\n{last}")
 
     MON_ROWS = (("xsens", "Xsens GPS/IMU"), ("ouster", "Ouster lidar"), ("bev", "BEV cameras"),
                 ("car_serial", "car_serial (ESP32)"),
@@ -970,24 +1404,20 @@ class App:
         self.mon = {}
         for key, name in self.MON_ROWS:
             r = ctk.CTkFrame(left, fg_color="transparent")
-            r.pack(fill="x", padx=14, pady=3)
+            r.pack(fill="x", padx=14, pady=0)
             # compact rows: labels sized to their text (CTk's default label height, 28 px, left big gaps)
-            dot = ctk.CTkLabel(r, text="●", width=18, height=20, text_color=C["muted"], font=self.font(15))
+            dot = ctk.CTkLabel(r, text="●", width=18, height=17, text_color=C["muted"], font=self.font(15))
             dot.pack(side="left", anchor="n")
             namecol = ctk.CTkFrame(r, fg_color="transparent", width=150)
             namecol.pack(side="left", anchor="n")
-            ctk.CTkLabel(namecol, text=name, width=150, height=20, anchor="w", text_color=C["text"],
+            ctk.CTkLabel(namecol, text=name, width=150, height=17, anchor="w", text_color=C["text"],
                          font=self.font(13, True)).pack(anchor="w")
-            if key == "bev":                  # right under the name: only this row gets taller
-                ctk.CTkButton(namecol, text="View BEV", command=self.view_bev, width=84, height=24,
-                              corner_radius=8, fg_color=C["accent"], hover_color=C["accent_hi"], text_color="white",
-                              font=self.font(11, True)).pack(anchor="w", pady=(2, 0))
             col = ctk.CTkFrame(r, fg_color="transparent")
             col.pack(side="left", fill="x", expand=True)
-            summ = ctk.CTkLabel(col, text="", height=20, anchor="w", justify="left", text_color=C["text"],
+            summ = ctk.CTkLabel(col, text="", height=17, anchor="w", justify="left", text_color=C["text"],
                                 font=self.font(13))
             summ.pack(fill="x")
-            last = ctk.CTkLabel(col, text="", height=18, anchor="w", justify="left", text_color=C["muted"],
+            last = ctk.CTkLabel(col, text="", height=15, anchor="w", justify="left", text_color=C["muted"],
                                 font=self.font(11, mono=True))
             last.pack(fill="x")
             self.mon[key] = (dot, summ, last)
@@ -1077,7 +1507,14 @@ class App:
         return page
 
     def speed_sample(self):
-        """Every 250 ms, from the gui bridge's state (and speed_pid's for a typed target)."""
+        """Every 250 ms, from the gui bridge's state (and speed_pid's for a typed target). The bridge keeps
+        12 s of speed and route-target history, so a GUI busy for a few seconds leaves no gap. Gaps that
+        remain are printed to ~/data_acquisition/gui.log with their cause (GUI busy / no data from bridge)."""
+        now = time.time()
+        late = now - getattr(self, "sp_last_call", now)
+        self.sp_last_call = now
+        if late > 1.5:
+            print(f"speed view: GUI was busy for {late:.1f} s (sampler late)", flush=True)
         try:
             b = self.read_bridge_state()
             if b:
@@ -1089,17 +1526,30 @@ class App:
                     hist = [(b["t"], b["speed_mph"])]           # a bridge from before the Speed view
                 for t, v in hist or []:
                     if t > last and v is not None:
+                        if last and t - last > 1.0:
+                            print(f"speed view: no Xsens speed from the bridge for {t - last:.1f} s", flush=True)
                         self.sp_speed.append((t, v))
                         last = t
+                lag = b.get("vel_lag_max")
+                if lag is not None and lag > 0.5:
+                    print(f"speed view: bridge got Xsens speeds up to {lag:.1f} s late (bridge starved of CPU)",
+                          flush=True)
+                tlast = self.sp_tgt[-1][0] if self.sp_tgt else 0.0
+                for t, raw, fin in b.get("tgt_hist") or []:      # route targets, from the bridge's history
+                    if t > tlast and fin is not None:
+                        self.sp_tgt.append((t, raw if raw is not None else fin, fin))
+                        tlast = t
                 final = None
-                if ages.get("route", 99) < 2.5 and b.get("route_target") is not None:
+                route_on = ages.get("route", 99) < 2.5 and b.get("route_target") is not None
+                if route_on:
                     final = b["route_target"]                    # route_speed's target (BEV cap applied)
                 else:
                     st = self.read_pid_state()
                     final = st.get("target_mph") if st else None # typed target: no BEV cap
                 raw = (b["route_raw_target"] if ages.get("route_raw", 99) < 1.0
                        and b.get("route_raw_target") is not None else final)
-                if final is not None and (not self.sp_tgt or b["t"] > self.sp_tgt[-1][0]):
+                if final is not None and not (route_on and "tgt_hist" in b) \
+                        and (not self.sp_tgt or b["t"] > self.sp_tgt[-1][0]):
                     self.sp_tgt.append((b["t"], raw, final))
             if self.right_shown == "speed" and self.subtab == "road":
                 self.speed_draw()
@@ -1163,7 +1613,7 @@ class App:
         tg = list(self.sp_tgt)
         if tg and now - tg[-1][0] < 1.5:
             tg.append((now, tg[-1][1], tg[-1][2]))               # hold the last target up to now
-        xt, (raw, fin) = series(tg, 2, 1.5)
+        xt, (raw, fin) = series(tg, 2, 5.0)     # targets are steps: a short sampling pause is no gap
         self.sp_l_act.set_data(xs, act)
         self.sp_l_raw.set_data(xt, raw)
         self.sp_l_fin.set_data(xt, fin)
@@ -1288,11 +1738,6 @@ class App:
                                 + (f"   ·   {spd:.1f} mph" if spd is not None else "")
                                 + (f"   ·   driver brake {b['brake_pedal'] * 100:.0f} %"
                                    if b.get("brake_pedal") is not None else ""))
-
-    def view_bev(self):
-        """BEV cameras row > View BEV: the BEV view tab next to Messages."""
-        self.show_subtab("road")
-        self.show_right("bev")
 
     def apply_settings(self):
         st = self.read_pid_state()
@@ -1623,7 +2068,56 @@ class App:
                                 f"({'amax' if accel else 'bmax'}) if you need more.")
         self.console_cmd(f"{'ap' if accel else 'bp'} {pct:g}")
 
+    CCLOCK_MIN_UNIX = 1735689600     # 2025-01-01: an earlier comma clock is the boot default, not real time
+
+    def cclock_check(self):
+        """(thread) Read the comma's clock over ssh and compare it with this PC's (which NTP keeps right)."""
+        t0 = time.time()
+        rc, out = comma_ssh("date +%s.%N; timedatectl show -p NTPSynchronized --value 2>/dev/null", timeout=10)
+        t1 = time.time()
+        res = ("unreachable", None, None)
+        if rc == 0:
+            lines = out.split()
+            try:
+                ct = float(lines[0])
+                res = ("ok", ct - (t0 + t1) / 2, len(lines) > 1 and lines[1] == "yes")
+            except (ValueError, IndexError):
+                res = ("error", None, out[:80])
+        self.cclock_res = (res, ct if rc == 0 and res[0] == "ok" else None)
+
+    def cclock_tick(self):
+        """Comma clock pill (Road test > ROS bag recording): checks every 5 s until good, then every 30 s."""
+        now = time.time()
+        if self.cclock_job is not None and not self.cclock_job.is_alive():
+            self.cclock_job = None
+            (kind, delta, ntp), ct = self.cclock_res
+            good = False
+            if kind == "unreachable":
+                self.set_pill(self.cclock_status, "fail", f"comma clock: comma not reachable ({COMMA_HOST})")
+            elif kind == "error":
+                self.set_pill(self.cclock_status, "fail", "comma clock: could not read it")
+            elif ct < self.CCLOCK_MIN_UNIX:
+                shown = datetime.datetime.fromtimestamp(ct).strftime("%Y-%m-%d")
+                self.set_pill(self.cclock_status, "fail", f"comma clock NOT set (reads {shown}): wait")
+            elif abs(delta) > 2:
+                self.set_pill(self.cclock_status, "warn", f"comma clock off by {delta:+.1f} s: wait")
+            else:
+                good = True
+                self.set_pill(self.cclock_status, "ok",
+                              f"comma clock synced ({delta:+.1f} s)" + ("" if ntp else " · NTP not confirmed"))
+            if good != getattr(self, "cclock_good", None):
+                if good:
+                    self.msg("comma clock is synced: OK to start the ROS bag", "gui")
+                elif getattr(self, "cclock_good", None):
+                    self.msg("comma clock is no longer good; check the comma before recording", "warn")
+                self.cclock_good = good
+            self.cclock_next = now + (30 if good else 5)
+        if self.cclock_job is None and now >= self.cclock_next:
+            self.cclock_job = threading.Thread(target=self.cclock_check, daemon=True)
+            self.cclock_job.start()
+
     def road_tick(self, dbw):
+        self.cclock_tick()
         self.ctrl_tick(dbw)
         self.monitor_tick(dbw)
         if dbw:
